@@ -1,14 +1,15 @@
-const cacheName = 'mi-dinero-365-static-v1';
+const cacheName = 'mi-dinero-365-static-v2';
 const scope = self.registration.scope;
 const prefix = 'mi-dinero-365-static-';
-const shell = ['./', './index.html', './styles.css', './app.js', './finance.js', './supabase.js',
+const shell = ['./', './index.html', './styles.css', './app.js', './finance.js', './data.js', './supabase.js',
   './screens.js', './planning.js', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-180.png']
   .map(path => new URL(path, scope).href);
 const allowed = new Set(shell);
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache =>
-    cache.addAll(shell.map(url => new Request(url, {cache: 'reload', credentials: 'omit'})))));
+    cache.addAll(shell.map(url => new Request(url, {cache: 'reload', credentials: 'omit'})))
+  ).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {

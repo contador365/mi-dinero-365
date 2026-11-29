@@ -138,3 +138,5 @@ dialog::backdrop { background: #102d24a0; }
 
 
 .form-problem { color: var(--danger); overflow-wrap: anywhere; }
+
+.field input[type=checkbox] { width: 1.35rem; min-height: 1.35rem; accent-color: var(--leaf); }

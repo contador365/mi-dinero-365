@@ -1,141 +1,165 @@
-import {money, dateLabel, localDate, cents} from './finance.js';
+import {dateLabel, kinds} from './finance.js';
+import {permissions, currentGrant} from './data.js';
 import {el, button, field, input, amount, select, empty, muted, heading, form, period, row, list,
-  section, dialog, edit, deleteAction, editMovement} from './screens.js';
+  section, dialog, edit, deleteAction, editMovement, editPayment} from './screens.js';
 
-const budgetEdit = (ctx, item = {}) => edit(ctx, item.id ? 'Editar presupuesto' : 'Nuevo presupuesto', [
-  field('Categoría de gasto', select('category_id', [['', 'Seleccionar'], ...ctx.categories
-    .filter(c => c.kind === 'expense').map(c => [c.id, c.name])], item.category_id, true)),
-  field('Límite del mes', amount('amount', item.amount))
-], 'budgets', item.id, data => ({...data, month: ctx.month + '-01'}));
+function budgetEdit(ctx, item = {}) {
+  const names = [...new Set(ctx.categories.filter(c => c.kind === 'expense' && c.is_active).map(c => c.name))];
+  if (item.category && !names.includes(item.category)) names.unshift(item.category);
+  edit(ctx, item.id ? 'Editar presupuesto' : 'Nuevo presupuesto', [
+    field('Categoría de gasto', select('category', [['', 'Seleccionar'], ...names.map(name => [name, name])], item.category, true)),
+    field('Límite del mes', amount('amount', item.amount))
+  ], 'budgets', item.id, data => ({...data, budget_month: ctx.month + '-01'}));
+}
 
 function budgets(ctx) {
-  const noCategory = !ctx.categories.some(c => c.kind === 'expense');
   return section('Presupuestos del mes', [
     el('div', {class: 'toolbar'}, [
       period(ctx), ctx.client ? null : button('Nuevo presupuesto', () => budgetEdit(ctx), {
-        class: 'primary', disabled: noCategory
+        class: 'primary', disabled: !ctx.categories.some(c => c.kind === 'expense' && c.is_active)
       })
     ]),
-    !ctx.client && noCategory ? muted('Crea una categoría de gasto para asignarle un presupuesto.') : null,
-    list(ctx.budgets.map(item => row(item.name, money(item.used) + ' usados de ' + money(item.amount),
-      money(Number(item.amount) - Number(item.used)), ctx.client ? [] : [
+    !ctx.access.transactions ? muted('Para calcular el gasto se necesita acceso a los movimientos.') : null,
+    list(ctx.budgets.map(item => row(item.name,
+      ctx.access.transactions ? ctx.money(item.used) + ' usados de ' + ctx.money(item.amount) : 'Límite del mes',
+      ctx.money(ctx.access.transactions ? item.remaining_amount : item.amount), ctx.client ? [] : [
         button('Editar', () => budgetEdit(ctx, item), {class: 'quiet'}),
         deleteAction(ctx, 'budgets', item)
-      ], Number(item.used) > Number(item.amount) ? 'danger-text' : 'positive')), 'Aún no hay presupuestos para este mes.')
+      ], ctx.access.transactions && Number(item.remaining_amount) < 0 ? 'danger-text' : 'positive')), 'Aún no hay presupuestos para este mes.')
   ]);
 }
 
 const goalEdit = (ctx, item = {}) => edit(ctx, item.id ? 'Editar meta' : 'Nueva meta', [
   field('Nombre', input('name', item.name, {required: true, maxlength: 100})),
-  field('Importe objetivo', amount('target', item.target)),
-  field('Importe ahorrado', amount('saved', item.saved ?? '0', '0')),
-  field('Fecha objetivo', input('due_on', item.due_on || '', {type: 'date'}))
-], 'goals', item.id, data => ({...data, name: data.name.trim(), due_on: data.due_on || null}));
+  field('Importe objetivo', amount('target_amount', item.target)),
+  field('Ahorro inicial', amount('initial_amount', item.initial_amount ?? '0', '0')),
+  field('Fecha objetivo', input('target_date', item.target_date || '', {type: 'date'}))
+], 'savings_goals', item.id, data => ({...data, name: data.name.trim(), target_date: data.target_date || null}));
 
 function goals(ctx) {
   return section('Metas de ahorro', [
-    muted('Actualiza el monto ahorrado al hacer un aporte. Las metas se registran aparte del saldo mensual.'),
+    muted(ctx.client ? 'El progreso incluye los aportes visibles para tu cuenta.'
+      : 'Vincula un movimiento de ahorro a la meta para sumar un aporte.'),
     ctx.client ? null : button('Nueva meta', () => goalEdit(ctx), {class: 'primary'}),
     list(ctx.goals.map(item => {
-      const progress = Math.min(100, Math.floor(100 * cents(String(item.saved)) / cents(String(item.target))));
+      const progress = Math.min(100, Math.max(0, Math.floor(Number(item.progress_percentage))));
       return row([
         item.name,
-        el('progress', {max: 100, value: progress, 'aria-label': 'Progreso de ' + item.name}, progress + '%')
-      ], money(item.saved) + ' de ' + money(item.target) + (item.due_on ? ' · ' + dateLabel(item.due_on) : ''),
-      progress + '%', ctx.client ? [] : [
-        button('Editar', () => goalEdit(ctx, item), {class: 'quiet'}), deleteAction(ctx, 'goals', item)
-      ], 'positive');
+        ctx.access.transactions ? el('progress', {max: 100, value: progress, 'aria-label': 'Progreso de ' + item.name}) : null
+      ], (ctx.access.transactions ? ctx.money(item.saved) + ' de ' + ctx.money(item.target)
+        : 'Objetivo ' + ctx.money(item.target)) + (item.due_on ? ' · ' + dateLabel(item.due_on) : ''),
+      ctx.access.transactions ? progress + '%' : null, ctx.client ? [] : [
+        item.status === 'active' ? button('Registrar aporte', () => editMovement(ctx, {}, item.id), {class: 'quiet'}) : null,
+        button('Editar', () => goalEdit(ctx, item), {class: 'quiet'}), deleteAction(ctx, 'savings_goals', item)
+      ].filter(Boolean), 'positive');
     }), 'Aún no hay metas de ahorro.')
   ]);
 }
 
+const debtTypes = Object.entries({credit_card: 'Tarjeta de crédito', personal_loan: 'Préstamo personal',
+  auto_loan: 'Préstamo vehicular', mortgage: 'Hipoteca', student_loan: 'Préstamo estudiantil',
+  medical: 'Deuda médica', other: 'Otra'});
+
 const debtEdit = (ctx, item = {}) => edit(ctx, item.id ? 'Editar deuda' : 'Nueva deuda', [
   field('Nombre', input('name', item.name, {required: true, maxlength: 100})),
-  field('Capital inicial', amount('principal', item.principal))
+  field('Tipo de deuda', select('debt_type', debtTypes, item.debt_type || 'other', true)),
+  field('Saldo inicial', amount('initial_balance', item.initial_balance, '0'))
 ], 'debts', item.id, data => ({...data, name: data.name.trim()}));
 
 function debts(ctx) {
   return section('Deudas', [
-    muted('Registra cada abono como pago de deuda. El interés es gasto y el capital reduce lo adeudado.'),
+    muted('Registra cada pago aquí una vez. Los cargos e intereses registrados en la deuda forman parte de su saldo.'),
     ctx.client ? null : button('Nueva deuda', () => debtEdit(ctx), {class: 'primary'}),
     list(ctx.debts.map(item => {
       const credit = Number(item.balance) < 0;
-      const detail = 'Capital inicial ' + money(item.principal) + ' · abonado ' + money(item.paid_principal);
-      return row(item.name, detail, (credit ? 'A favor ' : 'Pendiente ') + money(Math.abs(item.balance)), ctx.client ? [] : [
-        button('Registrar pago', () => editMovement(ctx, {}, item.id), {class: 'quiet'}),
-        button('Editar', () => debtEdit(ctx, item), {class: 'quiet'}),
-        Number(item.paid_principal) === 0 ? deleteAction(ctx, 'debts', item) : null
-      ].filter(Boolean));
+      const detail = 'Saldo inicial ' + ctx.money(item.principal) + ' · pagado ' + ctx.money(item.paid);
+      return row(item.name, detail, (credit ? 'A favor ' : 'Pendiente ') + ctx.money(Math.abs(item.balance)), ctx.client ? [] : [
+        button('Registrar pago', () => editPayment(ctx, {}, item.id), {class: 'quiet'}),
+        button('Editar', () => debtEdit(ctx, item), {class: 'quiet'})
+      ]);
     }), 'Aún no hay deudas registradas.')
   ]);
 }
 
 const categoryEdit = (ctx, item = {}) => edit(ctx, item.id ? 'Editar categoría' : 'Nueva categoría', [
   field('Nombre', input('name', item.name, {required: true, maxlength: 80})),
-  item.id ? null : field('Tipo', select('kind', [['expense', 'Gasto'], ['income', 'Ingreso']], 'expense', true))
+  item.id ? null : field('Tipo', select('transaction_type', Object.entries(kinds).filter(([key]) => key !== 'debt_payment'), 'expense', true))
 ], 'categories', item.id, data => ({...data, name: data.name.trim()}));
 
 function categories(ctx) {
   return section('Categorías', [
-    ctx.client ? null : button('Nueva categoría', () => categoryEdit(ctx), {class: 'primary'}),
-    list(ctx.categories.map(item => row(item.name, item.kind === 'expense' ? 'Gasto' : 'Ingreso', null, ctx.client ? [] : [
+    muted('Los movimientos y presupuestos guardan el nombre original de la categoría.'),
+    button('Nueva categoría', () => categoryEdit(ctx), {class: 'primary'}),
+    list(ctx.categories.map(item => row(item.name, [kinds[item.kind], item.user_id ? 'Personal' : 'Predeterminada',
+      item.is_active ? null : 'Inactiva'].filter(Boolean).join(' · '), null, item.user_id ? [
       button('Editar', () => categoryEdit(ctx, item), {class: 'quiet'}), deleteAction(ctx, 'categories', item)
-    ])), 'Aún no hay categorías.')
+    ] : [])), 'Aún no hay categorías.')
   ]);
 }
 
 const plans = [
-  ['budgets', 'Presupuestos', budgets], ['goals', 'Metas', goals],
+  ['budgets', 'Presupuestos', budgets], ['savings', 'Metas', goals],
   ['debts', 'Deudas', debts], ['categories', 'Categorías', categories]
 ];
 
 export function planning(ctx) {
-  const active = plans.find(([key]) => key === ctx.plan)[2];
+  const available = plans.filter(([key]) => ctx.client ? ctx.access[key] : true);
+  const active = available.find(([key]) => key === ctx.plan) || available[0];
   return el('div', {class: 'flow'}, [
     heading('Tu plan', 'Organiza cómo quieres usar tu dinero.'),
-    el('nav', {class: 'subnav', 'aria-label': 'Tu plan'}, plans.map(([key, label]) => button(label, () => ctx.setPlan(key), {
-      'aria-current': ctx.plan === key ? 'page' : null
-    }))),
-    active(ctx)
+    active ? el('nav', {class: 'subnav', 'aria-label': 'Tu plan'}, available.map(([key, label]) => button(label, () => ctx.setPlan(key), {
+      'aria-current': active[0] === key ? 'page' : null
+    }))) : null,
+    active ? active[2](ctx) : empty('Esta autorización se gestiona desde la cuenta del titular.')
   ]);
 }
 
-const prompts = [
-  ['Proverbios 21:5', '¿Qué decisión puedes planificar esta semana para acercarte a tu meta?'],
-  ['Lucas 14:28', '¿Qué gasto próximo podrías anticipar hoy?'],
-  ['1 Timoteo 6:6–8', '¿Qué puedes agradecer hoy? ¿Qué compra puede esperar?']
-];
-
-function journalEdit(ctx, item = {}) {
-  edit(ctx, item.id ? 'Editar reflexión' : 'Nueva reflexión', [
-    field('Fecha', input('reflected_on', item.reflected_on || localDate(), {type: 'date', required: true})),
-    field('Tu reflexión', el('textarea', {name: 'entry', rows: 5, maxlength: 3000, required: true}, item.entry || ''))
-  ], 'reflections', item.id, data => ({...data, entry: data.entry.trim()}));
-}
-
 export function journal(ctx) {
-  if (ctx.client) return empty('Las reflexiones están reservadas al titular de la cuenta.');
-  const [reference, prompt] = prompts[new Date().getDay() % prompts.length];
+  if (ctx.client) return empty('Abre tu cuenta para ver las reflexiones.');
+  const show = ctx.settings.show_bible_verses;
+  const toggle = button(show ? 'Ocultar versículos' : 'Mostrar versículos', async event => {
+    const target = event.currentTarget;
+    target.disabled = true;
+    try {
+      await ctx.api.updateSettings(ctx.user.id, {show_bible_verses: !show});
+      await ctx.load();
+    } catch (error) {
+      ctx.report(error);
+    } finally {
+      target.disabled = false;
+    }
+  }, {class: 'quiet'});
   return el('div', {class: 'flow'}, [
-    heading('Reflexiones', 'Un espacio privado para escribir.', button('Nueva reflexión', () => journalEdit(ctx), {class: 'primary'})),
-    el('aside', {class: 'prompt'}, [el('span', {}, reference), el('p', {}, prompt)]),
-    section('Tus notas', [list(ctx.reflections.map(item => row(item.entry, dateLabel(item.reflected_on), null, [
-      button('Editar', () => journalEdit(ctx, item), {class: 'quiet'}), deleteAction(ctx, 'reflections', item)
-    ])), 'Aún no has escrito una reflexión.')])
+    heading('Reflexiones', null, toggle),
+    show ? list(ctx.verses.map(item => el('li', {class: 'panel'}, [
+      el('h2', {}, item.reference), el('p', {}, item.verse_text),
+      muted(item.translation), el('p', {}, item.reflection)
+    ])), 'Aún no hay reflexiones disponibles.') : empty('Los versículos están ocultos en tu cuenta.')
   ]);
 }
 
 function grantAccess(ctx) {
-  const createId = crypto.randomUUID();
+  const choices = ctx.advisors.filter(advisor => advisor.is_active && advisor.user_id !== ctx.user.id);
   dialog('Autorizar a un CPA', close => form([
-    muted('Este permiso da acceso de lectura a movimientos, categorías, presupuestos, metas y deudas. Los recibos y las reflexiones permanecen privados.'),
-    field('Identificador del CPA', input('cpa_id', '', {
-      required: true, placeholder: 'UUID de su cuenta', autocomplete: 'off',
-      pattern: '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
-    })),
-    field('Etiqueta visible para ambas cuentas', input('label', '', {maxlength: 100, required: true, placeholder: 'Ej. Revisión contable'}))
+    field('Asesor', select('advisor_id', [['', 'Seleccionar'], ...choices.map(a => [a.user_id, a.professional_name])], '', true)),
+    ...Object.values(permissions).map(([flag, label]) => field(label, input(flag, 'yes', {
+      type: 'checkbox', checked: flag !== 'can_view_receipts'
+    }))),
+    field('Fecha de vencimiento (opcional)', input('expires', '', {type: 'date'}))
   ], 'Dar acceso de lectura', async data => {
-    await ctx.api.save('cpa_access', {...data, label: data.label.trim()}, undefined, createId);
+    const flags = Object.fromEntries(Object.values(permissions).map(([flag]) => [flag, data[flag] === 'yes']));
+    if (!Object.values(flags).some(Boolean)) throw new Error('Selecciona al menos un permiso.');
+    if (flags.can_view_receipts && !flags.can_view_transactions) {
+      throw new Error('Selecciona también Movimientos para que el CPA pueda abrir los recibos desde la app.');
+    }
+    const expiry = data.expires ? new Date(data.expires + 'T23:59:59') : null;
+    if (expiry && expiry.getTime() <= Date.now()) throw new Error('Selecciona una fecha de vencimiento futura.');
+    try {
+      await ctx.api.save('advisor_access', {advisor_id: data.advisor_id, ...flags, expires_at: expiry?.toISOString() || null});
+    } catch (error) {
+      if (error.code === '23505') throw new Error('Ya hay un permiso para este asesor. Revisa tus autorizaciones.');
+      throw error;
+    }
     close();
     ctx.message('Acceso autorizado.');
     await ctx.load();
@@ -144,39 +168,37 @@ function grantAccess(ctx) {
 
 function revokeAccess(ctx, grant) {
   dialog('¿Revocar este acceso?', close => form([
-    muted('La cuenta autorizada perderá el acceso a futuras consultas.')
+    muted('El asesor perderá acceso a futuras consultas.')
   ], 'Revocar acceso', async () => {
-    await ctx.api.remove('cpa_access', grant.id);
+    const changed = await ctx.api.rpc('revoke_advisor_access', {p_access_id: grant.id});
     close();
-    ctx.message('Acceso revocado.');
+    ctx.message(changed ? 'Acceso revocado.' : 'Este acceso ya no está disponible.');
     await ctx.load();
   }, ctx.report));
 }
 
 export function sharing(ctx) {
-  const outgoing = ctx.grants.filter(grant => grant.user_id === ctx.user.id);
-  const incoming = ctx.grants.filter(grant => grant.cpa_id === ctx.user.id);
+  if (ctx.client) return empty('Vuelve a tu cuenta para gestionar tus autorizaciones.');
+  const outgoing = ctx.grants.filter(grant => grant.client_id === ctx.user.id);
+  const incoming = ctx.grants.filter(grant => grant.advisor_id === ctx.user.id);
+  const hasAdvisors = ctx.advisors.some(advisor => advisor.is_active && advisor.user_id !== ctx.user.id);
+  const advisorNames = new Map(ctx.advisors.map(advisor => [advisor.user_id, advisor]));
+  const details = grant => [
+    grant.revoked_at ? 'Revocado' : currentGrant(grant) ? 'Vigente' : 'Vencido',
+    ...Object.values(permissions).filter(([flag]) => grant[flag]).map(([, label]) => label)
+  ].join(' · ');
   return el('div', {class: 'flow'}, [
-    heading('Acceso CPA', 'Comparte tu información financiera con un contador autorizado.',
-      button('Autorizar CPA', () => grantAccess(ctx), {class: 'primary'})),
-    section('Mi identificador', [
-      muted('Comparte este identificador con quien quiera darte acceso como CPA.'),
-      el('code', {class: 'identifier'}, ctx.user.id),
-      button('Copiar identificador', async () => {
-        try {
-          await navigator.clipboard.writeText(ctx.user.id);
-          ctx.message('Identificador copiado.');
-        } catch {
-          ctx.message('Selecciona y copia el identificador.');
-        }
-      }, {class: 'quiet'})
-    ]),
-    section('Accesos que otorgaste', [list(outgoing.map(grant => row(grant.label, grant.cpa_id, null, [
-      button('Revocar', () => revokeAccess(ctx, grant), {class: 'quiet danger'})
-    ])), 'Aún no has autorizado a un CPA.')]),
-    section('Cuentas que puedes consultar', [list(incoming.map(grant => row(grant.label, 'Solo lectura', null, [
-      button('Ver cuenta', () => ctx.setClient(grant.user_id), {class: 'quiet'})
-    ])), 'Aún no tienes cuentas compartidas.')])
+    heading('Acceso CPA', 'Administra quién puede consultar tu información.',
+      button('Autorizar CPA', () => grantAccess(ctx), {class: 'primary', disabled: !hasAdvisors})),
+    hasAdvisors ? null : empty('Aún no hay otro asesor activo en el directorio.'),
+    section('Accesos que otorgaste', [list(outgoing.map(grant => row(advisorNames.get(grant.advisor_id)?.professional_name || 'Asesor',
+      details(grant), null, grant.revoked_at ? [] : [
+        button('Revocar', () => revokeAccess(ctx, grant), {class: 'quiet danger'})
+      ])), 'Aún no has autorizado a un CPA.')]),
+    ctx.advisorActive ? section('Cuentas que puedes consultar', [list(incoming.map(grant => row('Cuenta compartida',
+      details(grant), null, currentGrant(grant) ? [
+        button('Ver cuenta', () => ctx.setClient(grant.client_id), {class: 'quiet'})
+      ] : [])), 'Aún no tienes cuentas compartidas.')]) : null
   ]);
 }
 

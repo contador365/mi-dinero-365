@@ -1,5 +1,6 @@
 import {createApi} from './supabase.js';
-import {localDate, monthAfter} from './finance.js';
+import {localDate, moneyFormatter} from './finance.js';
+import {loadAccount} from './data.js';
 import {el, button, authScreen, dashboard, movements} from './screens.js';
 import {planning, journal, sharing} from './planning.js';
 
@@ -124,29 +125,11 @@ async function load({silent = false} = {}) {
     drawLoading();
   }
   try {
-    const grants = await api.list('cpa_access', {order: 'created_at.desc,id.asc'});
+    const account = await loadAccount(api, myId, chosen, month);
     if (current !== generation) return;
-    if (chosen && !grants.some(grant => grant.user_id === chosen && grant.cpa_id === myId)) {
-      chosen = '';
-      client = '';
-      message('El acceso a esa cuenta fue revocado.');
-    }
-    const owner = chosen || myId;
-    const owned = {user_id: 'eq.' + owner};
-    const period = month + '-01';
-    const results = await Promise.all([
-      api.list('monthly_summary', {...owned, month: 'eq.' + period}),
-      api.list('transactions', {...owned, order: 'occurred_on.desc,id.desc',
-        and: '(occurred_on.gte.' + period + ',occurred_on.lt.' + monthAfter(month) + ')'}),
-      api.list('categories', {...owned, order: 'name.asc,id.asc'}),
-      api.list('budget_usage', {...owned, month: 'eq.' + period, order: 'name.asc,id.asc'}),
-      api.list('goals', {...owned, order: 'name.asc,id.asc'}),
-      api.list('debt_balances', {...owned, order: 'name.asc,id.asc'}),
-      chosen ? [] : api.list('reflections', {...owned, order: 'reflected_on.desc,id.desc'})
-    ]);
-    if (current !== generation) return;
-    const [summaries, transactions, categories, budgets, goals, debts, reflections] = results;
-    state = {summaries, transactions, categories, budgets, goals, debts, reflections, grants};
+    if (chosen && !account.client) message('Esta autorización ya no está activa.');
+    client = account.client;
+    state = account;
     render();
   } catch (error) {
     if (current !== generation) return;
@@ -160,15 +143,18 @@ async function load({silent = false} = {}) {
 }
 
 function render() {
+  const view = generation;
   const context = {
     ...state, api, user, month, plan, client, report, message, load, navigate,
+    money: moneyFormatter(state.currency),
+    isCurrentView: () => generation === view,
     setClient(id) { client = id; section = id ? 'home' : 'share'; return load(); },
     setPlan(id) { plan = id; render(); },
     setMonth(value) { if (/^\d{4}-\d{2}$/.test(value)) { month = value; void load(); } }
   };
   const selected = sections.find(([id]) => id === section);
   const child = selected[3](context);
-  const alias = state.grants.find(grant => grant.user_id === client)?.label;
+  const alias = state.alias;
   skeleton(el('section', {class: 'content'}, [
     client ? el('aside', {class: 'access-banner'}, [
       el('span', {}, ['Cuenta compartida · ', el('strong', {}, alias || 'Solo lectura')]),

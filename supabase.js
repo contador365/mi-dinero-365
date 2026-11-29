@@ -23,6 +23,7 @@ export function createApi({url, key} = defaultConfig, request = globalThis.fetch
       const body = await response.json().catch(() => ({}));
       const error = new Error(body.message || body.msg || body.error_description || 'Error de conexión');
       error.status = response.status;
+      error.code = body.code;
       throw error;
     }
     return response;
@@ -81,8 +82,8 @@ export function createApi({url, key} = defaultConfig, request = globalThis.fetch
     }
   }
 
-  async function save(table, row, id, createId) {
-    const response = await authorized('/rest/v1/' + table + (id ? '?id=eq.' + id : createId ? '?on_conflict=id' : ''), {
+  async function save(table, row, id, createId, field = 'id') {
+    const response = await authorized('/rest/v1/' + table + (id ? '?' + field + '=eq.' + id : createId ? '?on_conflict=id' : ''), {
       method: id ? 'PATCH' : 'POST', headers: {'Content-Type': 'application/json',
         Prefer: createId ? 'return=representation,resolution=ignore-duplicates' : 'return=representation'},
       body: JSON.stringify(createId ? {...row, id: createId} : row)
@@ -99,7 +100,7 @@ export function createApi({url, key} = defaultConfig, request = globalThis.fetch
     if (!(await response.json()).length) throw new Error('El registro ya no está disponible.');
   }
 
-  const receiptPath = (owner, id) => owner + '/' + id + '/receipt';
+  const receiptPath = path => path.split('/').map(encodeURIComponent).join('/');
 
   return {
     sendCode: email => auth('otp', {email, create_user: true}),
@@ -113,23 +114,31 @@ export function createApi({url, key} = defaultConfig, request = globalThis.fetch
       setSession(undefined);
       if (token) await auth('logout?scope=local', {}, token);
     },
+    isCurrent: id => session?.user?.id === id,
     list, save, remove,
-    async uploadReceipt(owner, id, file) {
+    updateSettings: (id, values) => save('user_settings', values, id, undefined, 'user_id'),
+    async rpc(name, values) {
+      const response = await authorized('/rest/v1/rpc/' + name, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(values)
+      });
+      return response.json();
+    },
+    async uploadReceipt(path, file) {
       const body = new FormData();
       body.append('cacheControl', '0');
       body.append('', file, 'receipt');
-      await authorized('/storage/v1/object/receipts/' + receiptPath(owner, id), {
-        method: 'POST', headers: {'x-upsert': 'true'}, body
+      await authorized('/storage/v1/object/receipts/' + receiptPath(path), {
+        method: 'POST', body
       });
     },
-    async downloadReceipt(owner, id) {
-      const result = await authorized('/storage/v1/object/authenticated/receipts/' + receiptPath(owner, id));
+    async downloadReceipt(path) {
+      const result = await authorized('/storage/v1/object/authenticated/receipts/' + receiptPath(path));
       return result.blob();
     },
-    async removeReceipt(owner, id) {
+    async removeReceipt(path) {
       await authorized('/storage/v1/object/receipts', {
         method: 'DELETE', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({prefixes: [receiptPath(owner, id)]})
+        body: JSON.stringify({prefixes: [path]})
       });
     }
   };

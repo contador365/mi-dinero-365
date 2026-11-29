@@ -1,4 +1,5 @@
-import {kinds, money, localDate, dateLabel, cents, movement} from './finance.js';
+import {kinds, spendingTypes, localDate, dateLabel} from './finance.js';
+import {transactionPayload} from './data.js';
 
 export function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -104,31 +105,35 @@ function row(title, detail, value, actions = [], className = '') {
 const list = (items, blank) => items.length ? el('ul', {class: 'rows'}, items) : empty(blank);
 const section = (title, children) => el('section', {class: 'panel'}, [el('h2', {}, title), ...children]);
 
-function metric(label, value, className = '') {
-  return el('div', {class: 'metric ' + className}, [el('span', {}, label), el('strong', {}, money(value))]);
+function metric(ctx, label, value, className = '') {
+  return el('div', {class: 'metric ' + className}, [el('span', {}, label), el('strong', {}, ctx.money(value))]);
 }
 
 function movementRow(ctx, item, actions = []) {
-  const category = ctx.categories.find(c => c.id === item.category_id)?.name;
   const debt = ctx.debts.find(d => d.id === item.debt_id)?.name;
-  const detail = [dateLabel(item.occurred_on), category || debt || kinds[item.kind]].join(' · ');
-  return row(item.description, detail, (item.kind === 'income' ? '+' : '−') + money(item.amount),
-    actions, item.kind === 'income' ? 'positive' : '');
+  const detail = [dateLabel(item.occurred_on), item.category || debt || kinds[item.kind],
+    spendingTypes[item.spending_type], item.linked ? 'Vinculado a deuda' : null].filter(Boolean).join(' · ');
+  return row(item.description || item.merchant || item.category || kinds[item.kind], detail,
+    (item.kind === 'income' ? '+' : '−') + ctx.money(item.amount), actions, item.kind === 'income' ? 'positive' : '');
 }
 
 export function dashboard(ctx) {
-  const summary = ctx.summaries[0] || {};
+  const summary = ctx.summaries[0];
+  const {transactions, debts} = ctx.access;
   return el('div', {class: 'flow'}, [
-    heading('Tu resumen', 'Lo que entró y salió durante el mes.', period(ctx)),
+    heading(ctx.client ? 'Resumen compartido' : 'Tu resumen', 'Lo que entró y salió durante el mes.', period(ctx)),
+    ctx.client ? muted('Consulta al titular sobre la moneda de estos importes.') : null,
     el('div', {class: 'metrics'}, [
-      metric('Saldo del mes', summary.cash_balance, 'balance'),
-      metric('Ingresos', summary.income), metric('Gastos con intereses', summary.expenses),
-      metric('Capital de deuda pagado', summary.debt_principal)
+      transactions && debts ? metric(ctx, 'Disponible del mes', summary.cash_balance, 'balance') : null,
+      transactions ? metric(ctx, 'Ingresos', summary.income) : null,
+      transactions ? metric(ctx, 'Gastos registrados', summary.expenses) : null,
+      transactions ? metric(ctx, 'Ahorros del mes', summary.saving) : null,
+      debts && transactions ? metric(ctx, 'Pagos de deuda sin movimiento vinculado', summary.debt_payments) : null
     ]),
-    section('Movimientos recientes', [
-      list(ctx.transactions.slice(0, 5).map(item => movementRow(ctx, item)), 'Este mes aún no tiene movimientos.'),
+    transactions || debts ? section('Movimientos recientes', [
+      list(ctx.transactions.slice(0, 5).map(item => movementRow(ctx, item)), 'Este mes aún no tiene movimientos visibles.'),
       button('Ver movimientos', () => ctx.navigate('movements'), {class: 'quiet'})
-    ])
+    ]) : empty('Puedes consultar los módulos autorizados desde Plan.')
   ]);
 }
 
@@ -162,89 +167,147 @@ function deleteAction(ctx, table, item, before) {
   }, ctx.report)), {class: 'quiet danger'});
 }
 
-function editMovement(ctx, item = {}, initialDebt) {
-  const chosen = item.kind || (initialDebt ? 'debt_payment' : 'expense');
-  const kind = select('kind', Object.entries(kinds), chosen, true);
+
+
+function editMovement(ctx, item = {}, defaultGoal) {
+  const kindsForTx = Object.entries(kinds).filter(([key]) => key !== 'debt_payment');
+  const kind = select('kind', kindsForTx, item.kind || (defaultGoal ? 'saving' : 'expense'), true);
   const related = el('div', {class: 'related'});
   function renderRelated() {
-    related.replaceChildren(...(kind.value === 'debt_payment' ? [
-      field('Deuda', select('debt_id', [['', 'Seleccionar'], ...ctx.debts.map(d => [d.id, d.name])],
-        item.debt_id || initialDebt, true)),
-      field('Interés incluido en el pago', amount('interest', item.interest ?? '0', '0'))
-    ] : [
-      field('Categoría', select('category_id', [['', 'Sin categoría'], ...ctx.categories
-        .filter(c => c.kind === kind.value).map(c => [c.id, c.name])], item.category_id))
-    ]));
+    const choices = [...new Set(ctx.categories.filter(c => c.kind === kind.value && c.is_active).map(c => c.name))];
+    if (item.kind === kind.value && item.category && !choices.includes(item.category)) choices.unshift(item.category);
+    const chosenGoal = item.savings_goal_id || defaultGoal;
+    related.replaceChildren(
+      field('Categoría', select('category', [['', 'Seleccionar'], ...choices.map(name => [name, name])], item.category, true)),
+      ...(kind.value === 'expense' ? [field('¿Qué tipo de gasto fue?', select('spending_type',
+        [['', 'Seleccionar'], ...Object.entries(spendingTypes)], item.spending_type, true))] : []),
+      ...(kind.value === 'saving' ? [field('Meta de ahorro', select('savings_goal_id', [['', 'Sin meta'],
+        ...ctx.goals.filter(goal => goal.status === 'active' || goal.id === chosenGoal).map(goal => [goal.id, goal.name])],
+        chosenGoal))] : [])
+    );
   }
   kind.addEventListener('change', renderRelated);
   renderRelated();
   edit(ctx, item.id ? 'Editar movimiento' : 'Nuevo movimiento', [
     field('Tipo', kind),
-    field('Fecha', input('occurred_on', item.occurred_on || (localDate().startsWith(ctx.month) ? localDate() : ctx.month + '-01'), {type: 'date', required: true})),
-    field('Concepto', input('description', item.description || (initialDebt ? 'Pago de deuda' : ''), {maxlength: 160, required: true})),
-    field('Importe total', amount('amount', item.amount)),
-    related
-  ], 'transactions', item.id, movement);
+    field('Fecha', input('occurred_on', item.occurred_on || monthDate(ctx), {type: 'date', required: true})),
+    field('Concepto', input('description', item.description || '', {maxlength: 160})),
+    field('Importe', amount('amount', item.amount)), related
+  ], 'transactions', item.id, transactionPayload);
 }
 
-const receiptExtensions = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf'};
-function receipt(ctx, item) {
-  dialog('Recibo privado', close => {
-    const file = input('file', '', {type: 'file', accept: Object.keys(receiptExtensions).join(','), required: true});
-    const receiptArgs = [ctx.user.id, item.id];
-    const receiptStatus = el('p', {class: 'form-problem', role: 'status', hidden: true});
-    return el('div', {class: 'flow'}, [
-      form([field('JPG, PNG, WebP o PDF · hasta 5 MB', file)], 'Subir o reemplazar', async ({file}) => {
-        if (!Object.hasOwn(receiptExtensions, file.type) || !file.size || file.size > 5242880) {
-          throw new Error('Elige un archivo válido de hasta 5 MB.');
+function monthDate(ctx) {
+  const today = localDate();
+  return today.startsWith(ctx.month) ? today : ctx.month + '-01';
+}
+
+function editPayment(ctx, item = {}, defaultDebt) {
+  edit(ctx, item.id ? 'Editar pago de deuda' : 'Registrar pago de deuda', [
+    field('Deuda', select('debt_id', [['', 'Seleccionar'], ...ctx.debts.map(debt => [debt.id, debt.name])],
+      item.debt_id || defaultDebt, true)),
+    field('Fecha', input('movement_date', item.movement_date || monthDate(ctx), {type: 'date', required: true})),
+    field('Importe pagado', amount('amount', item.amount)),
+    field('Concepto', input('notes', item.notes || '', {maxlength: 160}))
+  ], 'debt_movements', item.id, data => ({...data, movement_type: 'payment', notes: data.notes.trim() || null}));
+}
+
+const extensions = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp'};
+
+const receiptRows = (ctx, item) => ctx.api.list('receipts', {
+  transaction_id: 'eq.' + item.id, order: 'created_at.desc,id.desc'
+});
+
+async function dropReceipt(ctx, item) {
+  await ctx.api.removeReceipt(item.file_path);
+  await ctx.api.remove('receipts', item.id);
+}
+
+async function openReceipts(ctx, item) {
+  try {
+    if (ctx.client && !await ctx.api.rpc('has_advisor_access', {p_client_id: ctx.client, p_permission: 'receipts'})) {
+      ctx.message('Este acceso a recibos ya no está activo.');
+      return ctx.load();
+    }
+    const receipts = await receiptRows(ctx, item);
+    if (!ctx.api.isCurrent(ctx.user.id) || (ctx.client && !ctx.isCurrentView())) return;
+    dialog('Recibos privados', close => {
+      const pending = new Map();
+      const upload = form([field('JPG, PNG o WebP · hasta 5 MB', input('file', '', {
+        type: 'file', accept: Object.keys(extensions).join(','), required: true
+      }))], 'Subir recibo', async ({file}) => {
+        if (!Object.hasOwn(extensions, file.type) || !file.size || file.size > 5242880) {
+          throw new Error('Elige una imagen válida de hasta 5 MB.');
         }
-        await ctx.api.uploadReceipt(...receiptArgs, file);
-        ctx.message('Recibo guardado.');
+        const key = [file.name, file.size, file.type, file.lastModified].join('/');
+        if (!pending.has(key)) pending.set(key, crypto.randomUUID());
+        const id = pending.get(key);
+        const path = [ctx.user.id, item.id, id + '.' + extensions[file.type]].join('/');
+        try {
+          await ctx.api.uploadReceipt(path, file);
+        } catch (error) {
+          if (error.status !== 409 && error.code !== 'Duplicate' && error.code !== 'ResourceAlreadyExists') throw error;
+        }
+        await ctx.api.save('receipts', {transaction_id: item.id, file_path: path, file_name: file.name,
+          file_size: file.size}, undefined, id);
         close();
-      }, ctx.report),
-      el('div', {class: 'actions'}, [
-        button('Descargar', async () => {
-          try {
-            const blob = await ctx.api.downloadReceipt(...receiptArgs);
-            const url = URL.createObjectURL(blob);
-            el('a', {href: url, download: 'recibo.' + (receiptExtensions[blob.type] || 'bin')}).click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-          } catch (error) {
-            if ([400, 404].includes(error.status)) {
-              receiptStatus.textContent = 'Este movimiento no tiene un recibo disponible.';
-              receiptStatus.hidden = false;
-            } else {
-              receiptStatus.textContent = 'No se pudo descargar el recibo.';
-              receiptStatus.hidden = false;
+        ctx.message('Recibo guardado.');
+      }, ctx.report);
+      return el('div', {class: 'flow'}, [
+        list(receipts.map(receipt => row(receipt.file_name || 'Recibo', '', null, [
+          button('Descargar', async () => {
+            try {
+              const blob = await ctx.api.downloadReceipt(receipt.file_path);
+              if (!ctx.api.isCurrent(ctx.user.id) || (ctx.client && !ctx.isCurrentView())) return;
+              const url = URL.createObjectURL(blob);
+              el('a', {href: url, download: receipt.file_name || 'recibo.' + (extensions[blob.type] || 'bin')}).click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+              close();
+            } catch (error) {
+              close();
               ctx.report(error);
             }
-          }
-        }, {class: 'quiet'}),
-        button('Quitar recibo', () => {
-          close();
-          dialog('¿Quitar el recibo?', finish => form([], 'Quitar recibo', async () => {
-            await ctx.api.removeReceipt(...receiptArgs);
-            ctx.message('Recibo quitado.');
-            finish();
-          }, ctx.report));
-        }, {class: 'quiet danger'})
-      ]), receiptStatus
-    ]);
-  });
+          }, {class: 'quiet'}),
+          ctx.client ? null : button('Quitar', () => {
+            close();
+            dialog('¿Quitar este recibo?', done => form([], 'Quitar', async () => {
+              await dropReceipt(ctx, receipt);
+              done();
+              ctx.message('Recibo quitado.');
+            }, ctx.report));
+          }, {class: 'quiet danger'})
+        ].filter(Boolean))), 'Este movimiento aún no tiene recibos.'),
+        ctx.client ? null : upload
+      ]);
+    });
+  } catch (error) {
+    ctx.report(error);
+  }
+}
+
+function movementActions(ctx, item) {
+  if (item.kind === 'debt_payment') return ctx.client ? [] : [
+    button('Editar', () => editPayment(ctx, item), {class: 'quiet'}), deleteAction(ctx, 'debt_movements', item)
+  ];
+  const actions = [];
+  if (ctx.access.receipts) actions.push(button('Recibos', () => openReceipts(ctx, item), {class: 'quiet'}));
+  if (!ctx.client && !item.linked) actions.push(
+    button('Editar', () => editMovement(ctx, item), {class: 'quiet'}),
+    deleteAction(ctx, 'transactions', item, async () => {
+      for (const receipt of await receiptRows(ctx, item)) await dropReceipt(ctx, receipt);
+    })
+  );
+  return actions;
 }
 
 export function movements(ctx) {
   const add = ctx.client ? null : button('Nuevo movimiento', () => editMovement(ctx), {class: 'primary'});
   return el('div', {class: 'flow'}, [
-    heading('Movimientos', 'Ingresos, gastos y pagos de deuda.', add),
+    heading('Movimientos', 'Ingresos, gastos, ahorros y pagos de deuda.', add),
     el('div', {class: 'toolbar'}, [period(ctx)]),
-    section('Actividad del mes', [list(ctx.transactions.map(item => movementRow(ctx, item, ctx.client ? [] : [
-      button('Editar', () => editMovement(ctx, item), {class: 'quiet'}),
-      button('Recibo', () => receipt(ctx, item), {class: 'quiet'}),
-      deleteAction(ctx, 'transactions', item, () => ctx.api.removeReceipt(ctx.user.id, item.id))
-    ])), 'Este mes aún no tiene movimientos.')])
+    section('Actividad del mes', [list(ctx.transactions.map(item => movementRow(ctx, item, movementActions(ctx, item))),
+      'Este mes aún no tiene movimientos visibles.')])
   ]);
 }
 
-
-export {field, input, amount, select, empty, muted, heading, form, period, row, list, section, dialog, edit, deleteAction, editMovement};
+export {field, input, amount, select, empty, muted, heading, form, period, row, list, section, dialog, edit, deleteAction,
+  editMovement, editPayment};

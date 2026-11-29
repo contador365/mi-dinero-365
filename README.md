@@ -1,58 +1,39 @@
-# Mi Dinero 365
+# Mi Dinero 365 — actualización para el esquema existente
 
-**Administra con propósito.** PWA móvil en español para registrar ingresos, gastos, recibos privados, categorías, presupuestos, metas, deudas y reflexiones. Incluye acceso de lectura revocable para un contador autorizado (CPA).
+Esta versión se conecta a las tablas de los ocho bloques SQL de Mi Dinero 365. Usa el proyecto Supabase configurado en la versión publicada. El cambio se instala actualizando los archivos de GitHub.
 
-## Probar en tu equipo
+## Subir la corrección
 
-Necesitas Node.js 20 o posterior. Desde esta carpeta:
+1. Descomprime el ZIP y abre la carpeta `mi-dinero-365-compatible`.
+2. En el repositorio **contador365/mi-dinero-365**, abre la rama **main**. Usa **Add file → Upload files** para subir el contenido de esa carpeta a la raíz. Debes ver `index.html`, `data.js`, `app.js` y `sw.js` juntos. Confirma los reemplazos y guarda con **Commit changes**.
+3. Espera que **Actions → pages build and deployment** aparezca en verde. Cierra la pestaña anterior, abre la app y vuelve a entrar con un código.
+4. Prueba primero con datos ficticios. La corrección utiliza las tablas de tus bloques. El archivo SQL inicial que se entregó con la primera versión era para una base vacía.
 
-```sh
-node --test tests/*.test.js
-node tests/server.js
-```
+[Repositorio](https://github.com/contador365/mi-dinero-365) · [Estado del despliegue](https://github.com/contador365/mi-dinero-365/actions) · [Abrir la app](https://contador365.github.io/mi-dinero-365/)
 
-Abre `http://127.0.0.1:4173/mi-dinero-365/`. La URL de pruebas reproduce la ruta de GitHub Pages. La app usa la configuración pública de `supabase.js`. Para hacer pruebas con cuentas ficticias en un proyecto aislado, cambia temporalmente la URL y la clave publicable por las de ese proyecto.
+## Qué cambia
 
-La sesión permanece en memoria. Al recargar o salir de la página se vuelve a pedir un código. La interfaz de entrada puede abrirse sin conexión tras instalarse y cachear sus archivos públicos. Iniciar sesión, consultar y guardar requieren internet. En Android, usa el menú de instalación del navegador. En iPhone, abre Safari y elige **Compartir → Agregar a inicio**.
+- Usa `advisor_access`, la lista de asesores activos y la función original de revocación. Los permisos de lectura se aplican por módulo. Cada acceso puede tener vencimiento. Los recibos se comparten si el titular lo autoriza expresamente y la app los descarga con la sesión del usuario.
+- Lee las vistas existentes `budget_progress`, `savings_goal_progress` y `debt_progress`. Si la cuenta CPA solo tiene acceso a los presupuestos o metas, la app muestra el límite o el objetivo y oculta el progreso que depende de transacciones.
+- Registra los ahorros como movimientos y permite vincularlos a una meta. Distingue gastos por necesidad, deseo o impulso. Respeta la moneda de la cuenta personal. En cuentas compartidas, muestra importes sin asignarles automáticamente la moneda del asesor.
+- Los nuevos pagos se registran en **Plan → Deudas**. El saldo de deuda se calcula en Supabase. El disponible mensual resta gastos, ahorros y pagos que carecen de un movimiento vinculado. Para pagos ya vinculados, el movimiento financiero cuenta en su propia fecha. Registra cada pago una sola vez para mantener el saldo correcto.
+- Recibos en JPG, PNG o WebP, hasta 5 MB. Usa la tabla de recibos y el almacenamiento privado existente. El modo sin conexión guarda solo la interfaz pública.
+- La sección **Reflexiones** usa el contenido bíblico y la preferencia de la cuenta. Los bloques compartidos contienen un catálogo de lecturas. El diario de notas personales queda pendiente de un almacenamiento privado específico.
 
-## Configurar Supabase
+## Prueba inicial
 
-1. Usa primero un proyecto de pruebas vacío con Auth y Storage habilitados. Esta migración requiere PostgreSQL 15+ por las vistas `security_invoker`.
-2. Ejecuta `supabase/migrations/20261129000100_initial.sql` en el SQL Editor de ese proyecto. Ejecuta el archivo completo. El historial accesible del proyecto solo documentaba Auth y GitHub. El SQL de este paquete es una base nueva. En un proyecto con tablas o un bucket `receipts` existentes, exporta únicamente el DDL, compara tablas, columnas, políticas y vistas y prepara una migración de reconciliación antes de aplicar cambios. Una colisión de esquema aborta la transacción inicial.
-3. En **Authentication → Email Templates**, configura los correos de acceso y confirmación con `{{ .Token }}`. La app solicita el código y lo valida con el tipo `email`. Habilita el proveedor Email y el registro si quieres que las familias creen su cuenta. Mantén deshabilitado el inicio anónimo. Configura el SMTP y sus credenciales desde el panel. [Guía oficial de OTP por email](https://supabase.com/docs/guides/auth/auth-email-passwordless)
-4. Establece **Site URL** en la URL HTTPS de tu aplicación cuando esté disponible. La configuración de esta app contiene únicamente la URL del proyecto y la clave publicable. Mantén las credenciales SMTP, la contraseña de la base y las claves `service_role` o `sb_secret` fuera del repositorio.
-5. Ejecuta `tests/rls.sql` en el SQL Editor del proyecto de pruebas y sigue [la guía de aceptación](tests/ACEPTACION.md) con tres cuentas ficticias. El script SQL usa una transacción con reversión. Las pruebas HTTP de Auth y Storage requieren cuentas registradas por OTP en el entorno de pruebas.
+1. Accede por correo y abre **Resumen**. Confirma que reconozca la moneda de tu cuenta.
+2. Guarda un gasto ficticio con categoría y tipo de gasto. Adjunta una imagen de prueba y vuelve a descargarla.
+3. Registra un ahorro vinculado a una meta y comprueba que aparezca en el progreso.
+4. Crea una deuda ficticia de 500 y registra un pago de 100. Confirma que la deuda quede en 400 y el disponible disminuya en 100 una sola vez.
+5. Con una cuenta asesora activa de prueba, autoriza solo un módulo. Comprueba que los demás datos queden fuera de esa vista. Revoca el permiso y verifica que la cuenta compartida se cierre al volver a consultarla.
+6. Antes de usar datos reales, prueba también la navegación y la instalación desde tu teléfono.
 
-## Subir a contador365/mi-dinero-365
+## Ejecutar las pruebas locales
 
-Descomprime el ZIP. Copia **el contenido** de la carpeta del ZIP en la raíz del repositorio, incluyendo `.nojekyll` y `.gitignore`. El `README.md` de esta versión reemplaza el README inicial cuando confirmes que contiene lo que quieres conservar. Revisa los cambios desde una rama nueva:
+`node --test tests/*.test.js`
 
-```sh
-git clone https://github.com/contador365/mi-dinero-365.git
-cd mi-dinero-365
-git switch -c mi-dinero-365-v1
-# Copia los archivos descomprimidos a esta carpeta.
-git add .
-git diff --cached --stat
-git commit -m "Agrega primera versión PWA de Mi Dinero 365"
-git push -u origin mi-dinero-365-v1
-```
+`node tests/browser.js RUTA/playwright-core/index.mjs RUTA/AL/NAVEGADOR`
 
-Abre una solicitud de incorporación a `main`. Después de verificar el entorno de pruebas, configura **Settings → Pages → Deploy from a branch → main → /(root)**. GitHub mostrará la URL publicada. El destino esperado es `https://contador365.github.io/mi-dinero-365/`. Si GitHub Pages ya despliega automáticamente desde `main`, verifica antes de fusionar. [Guía de publicación de GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
-
-## Reglas financieras y acceso
-
-- Todos los importes se muestran en bolivianos (BOB). El dashboard muestra el flujo del mes seleccionado, sin acumular saldos anteriores.
-- En un pago de deuda de Bs 120 con Bs 20 de interés, el flujo de caja baja Bs 120, el gasto sube Bs 20 y el capital adeudado baja Bs 100. El desembolso de un préstamo se registra por separado si hubo ingreso de efectivo. El capital inicial es una referencia de la deuda.
-- Las metas reflejan el monto ahorrado declarado. Por sí solas no crean movimientos. Los presupuestos suman los gastos de su categoría en el mes. El interés de deuda integra el gasto total del dashboard.
-- El CPA comparte su identificador de cuenta con el titular. El titular autoriza y revoca desde **CPA**. El permiso abarca movimientos, categorías, presupuestos, metas y deudas, con solo lectura, y aplica a todo el historial. Recibos y reflexiones son del titular. Las vistas ejecutan con los permisos de quien consulta. La revocación bloquea nuevas consultas y la interfaz del CPA vuelve a validar cuando recupera el foco y cada 30 segundos en primer plano. Una copia ya descargada o capturada queda bajo control de quien la realizó. [Políticas por fila y vistas en Supabase](https://supabase.com/docs/guides/database/postgres/row-level-security)
-- Cada recibo es un archivo privado asociado a un movimiento. La aplicación descarga con el JWT de la sesión y omite enlaces firmados. Al eliminar un movimiento desde la app, primero se elimina el archivo. Si el segundo paso falla, el movimiento sigue disponible y se puede reintentar o reponer el recibo. El service worker solo cachea las rutas exactas de los archivos públicos de la interfaz. [Descargas autenticadas de Supabase Storage](https://supabase.com/docs/guides/storage/serving/downloads)
-
-## Verificación
-
-- `node --test tests/*.test.js` ejecuta pruebas de importes, OTP con transporte simulado, renovación de sesión, paginación, reintentos y archivos permitidos en la caché de la PWA.
-- `tests/rls.sql` verifica cálculo de deuda y presupuesto, aislamiento, acceso CPA y revocación. También se puede ejecutar de forma local en un PostgreSQL emulado por PGlite: instala `@electric-sql/pglite@0.3.14` fuera del código de la app y ejecuta `node tests/pglite.js RUTA_A_PGLITE/dist/index.js`. El arnés simula las tablas y funciones mínimas de Auth y Storage. [Documentación de PGlite](https://pglite.dev/docs/)
-- Para repetir el flujo de navegador con datos ficticios, instala `playwright-core@1.58.2` y ejecuta `node tests/browser.js RUTA_A_PLAYWRIGHT/index.mjs RUTA_AL_NAVEGADOR_CHROMIUM`. La prueba levanta su propio servidor, intercepta todas las solicitudes de Supabase y verifica OTP, alta de un movimiento, solo lectura del CPA, revocación y reapertura sin conexión a 390 px. [Documentación de Playwright](https://playwright.dev/docs/api/class-browsertype)
-
-- El proyecto Supabase remoto queda pendiente de verificación. La entrega SMTP, la integración de Storage HTTP y el despliegue público requieren la validación de aceptación.
+La prueba de navegador usa respuestas ficticias para Supabase. El bloque 8 revisa tablas, vistas y seguridad declarada. Los controles de acceso con distintas cuentas se verifican aparte en Supabase antes de usar datos reales.
 
