@@ -11,7 +11,7 @@ test('El worker cachea solo archivos públicos del directorio del proyecto', asy
     addAll: requests => files.push(...requests.map(request => request.url)),
     match: async url => 'asset:' + url
   };
-  const worker = {registration: {scope}, addEventListener: (type, handler) => listeners[type] = handler};
+  const worker = {registration: {scope}, skipWaiting: async () => {}, addEventListener: (type, handler) => listeners[type] = handler};
   runInNewContext(await readFile(new URL('../sw.js', import.meta.url), 'utf8'), {
     self: worker, caches: {open: async () => cache}, Request, URL
   });
@@ -24,7 +24,7 @@ test('El worker cachea solo archivos públicos del directorio del proyecto', asy
     const file = url.slice(scope.length);
     if (file) await access(new URL('../' + file, import.meta.url));
   }
-  for (const file of ['app.js', 'planning.js', 'screens.js', 'manifest.json']) assert.ok(files.includes(scope + file));
+  for (const file of ['app.js', 'data.js', 'planning.js', 'screens.js', 'manifest.json']) assert.ok(files.includes(scope + file));
   const cases = [
     new Request('https://example.supabase.co/rest/v1/transactions'),
     new Request('https://example.supabase.co/auth/v1/otp', {method: 'POST'}),

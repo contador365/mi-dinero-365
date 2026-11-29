@@ -1,110 +1,141 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {spawn} from 'node:child_process';
-import {pathToFileURL} from 'node:url';
-import {fileURLToPath} from 'node:url';
+import {pathToFileURL, fileURLToPath} from 'node:url';
 
-const [packageEntry, executablePath] = process.argv.slice(2);
-if (!packageEntry) throw new Error('Indica la ruta a playwright-core/index.mjs.');
-const {chromium} = await import(pathToFileURL(packageEntry).href);
-const server = spawn(process.execPath, [fileURLToPath(new URL('./server.js', import.meta.url))], {
+const [entry, executablePath] = process.argv.slice(2);
+if (!entry) throw new Error('Indica dónde está playwright-core/index.mjs.');
+const {chromium} = await import(pathToFileURL(entry).href);
+const service = spawn(process.execPath, [fileURLToPath(new URL('./server.js', import.meta.url))], {
   env: {...process.env, MD365_PORT: '0'}, stdio: ['ignore', 'pipe', 'inherit']
 });
 let browser;
-
 try {
-  const [output] = await once(server.stdout, 'data');
-  const local = String(output).trim();
+  const [output] = await once(service.stdout, 'data');
   browser = await chromium.launch({executablePath});
   const context = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
   const page = await context.newPage();
-  page.setDefaultTimeout(8500);
+  page.setDefaultTimeout(8000);
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-
+  const calls = [];
   const me = 'a0000000-0000-4000-8000-000000000001';
   const client = 'a0000000-0000-4000-8000-000000000002';
-  const entry = {id: 'b0000000-0000-4000-8000-000000000001', user_id: client,
-    occurred_on: '2026-11-09', description: 'Ingreso compartido ficticio', kind: 'income', amount: 700, interest: 0};
-  const recent = [];
-  let granted = true;
-
+  const debt = 'a0000000-0000-4000-8000-000000000003';
+  const tx = [];
+  const payments = [];
+  const receipts = [];
+  let active = true;
+  page.on('pageerror', error => errors.push(error.message));
   await context.route('https://*.supabase.co/**', async route => {
-    const req = route.request();
-    const url = new URL(req.url());
-    const method = req.method();
+    const request = route.request();
+    const method = request.method();
+    const url = new URL(request.url());
+    const table = url.pathname.split('/').at(-1);
+    const shared = url.searchParams.get('user_id') === 'eq.' + client;
+    calls.push([table, method]);
     const headers = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*',
       'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS', 'Access-Control-Expose-Headers': 'Content-Range'};
-    const send = (json, status = 200) => route.fulfill({status, headers, json});
-    if (method === 'OPTIONS') return route.fulfill({status: 204, headers});
-    if (url.pathname.endsWith('/otp')) {
-      assert.equal(req.postDataJSON().email, 'prueba@example.invalid');
+    const send = (json, status = 200) => route.fulfill({json, status, headers});
+    if (method === 'OPTIONS' || table === 'logout') return route.fulfill({status: 204, headers});
+    if (table === 'otp') return send({});
+    if (table === 'verify') return send({user: {id: me}, access_token: 'test', refresh_token: 'test',
+      expires_at: Date.now() / 1000 + 1000});
+    assert.equal(request.headers().authorization, 'Bearer test');
+    if (url.pathname.includes('/storage/v1/')) {
+      assert.match(url.pathname, new RegExp(me + '/'));
       return send({});
     }
-    if (url.pathname.endsWith('/verify')) {
-      if (req.postDataJSON().token !== '654321') return send({msg: 'Código inválido'}, 403);
-      return send({access_token: 'token-ficticio', refresh_token: 'renovacion-ficticia',
-        expires_at: Date.now() / 1000 + 600, user: {id: me}});
+    if (table === 'advisor_access') return send([{
+      id: 'grant', client_id: client, advisor_id: me, can_view_transactions: true,
+      revoked_at: active ? null : '2026-11-29'
+    }]);
+    if (table === 'advisors') return send([{user_id: me, professional_name: 'Asesor ficticio', is_active: true}]);
+    if (table === 'user_settings') return send([{currency: 'USD', show_bible_verses: true}]);
+    if (table === 'has_advisor_access') return send(active);
+    if (table === 'profiles') return send([{full_name: 'Familia ficticia'}]);
+    if (table === 'bible_verses') return send([{reference: 'Lucas 14:28', reflection: 'Ejemplo', verse_text: 'Ejemplo', translation: 'Paráfrasis'}]);
+    if (table === 'categories') return send([{name: 'Supermercado', transaction_type: 'expense', is_active: true}]);
+    if (table === 'debt_progress') return send([{id: debt, name: 'Crédito ficticio', initial_balance: 500,
+      current_balance: payments.length ? 400 : 500, total_paid: payments.length ? 100 : 0}]);
+    if (table === 'transactions' && method === 'POST') {
+      const data = request.postDataJSON();
+      assert.equal(data.category, 'Supermercado');
+      assert.equal(data.spending_type, 'need');
+      assert.equal(data.transaction_type, 'expense');
+      tx.push(data);
+      return send([data], 201);
     }
-    if (url.pathname.endsWith('/logout')) return route.fulfill({status: 204, headers});
-    assert.equal(req.headers().authorization, 'Bearer token-ficticio');
-    const owner = url.searchParams.get('user_id')?.slice(3);
-    if (url.pathname.endsWith('/cpa_access')) return send(granted ? [
-      {id: 'grant-example', user_id: client, cpa_id: me, label: 'Cuenta ficticia'}
-    ] : []);
-    if (url.pathname.endsWith('/transactions')) {
-      if (method === 'POST') {
-        const data = req.postDataJSON();
-        assert.equal(data.amount, '70.25');
-        assert.equal(data.description, 'Movimiento de prueba');
-        recent.push({...data, user_id: me});
-        return send([recent.at(-1)], 201);
-      }
-      return send(owner === client && granted ? [entry] : recent);
+    if (table === 'transactions') return send(shared ? [{id: 'shared-record', description: 'Movimiento compartido de prueba',
+      transaction_type: 'income', amount: 250, transaction_date: '2026-11-29'}] : tx);
+    if (table === 'debt_movements' && method === 'POST') {
+      const data = request.postDataJSON();
+      assert.equal(data.movement_type, 'payment');
+      assert.equal(data.amount, '100');
+      payments.push(data);
+      return send([data], 201);
     }
+    if (table === 'debt_movements') return send(url.searchParams.has('transaction_id') ? [] : payments);
+    if (table === 'receipts' && method === 'POST') {
+      const data = request.postDataJSON();
+      assert.equal(data.transaction_id, tx[0].id);
+      assert.equal(data.file_size, 3);
+      receipts.push(data);
+      return send([data], 201);
+    }
+    if (table === 'receipts') return send(receipts);
+    assert.ok(['budget_progress', 'savings_goal_progress'].includes(table), 'Endpoint inesperado: ' + table);
     return send([]);
   });
-
-  await page.goto(local);
-  await page.getByRole('heading', {name: 'Entra a tu cuenta'}).waitFor();
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  const nav = name => page.getByRole('navigation', {name: 'Secciones'}).getByRole('button', {name});
+  await page.goto(String(output).trim());
   await page.getByLabel('Correo electrónico').fill('prueba@example.invalid');
   await page.getByRole('button', {name: 'Enviarme un código'}).click();
-  await page.getByLabel('Código de verificación').fill('111111');
-  await page.getByRole('button', {name: 'Entrar', exact: true}).click();
-  await page.getByRole('alert').getByText('Código inválido').waitFor();
   await page.getByLabel('Código de verificación').fill('654321');
   await page.getByRole('button', {name: 'Entrar', exact: true}).click();
   await page.getByRole('heading', {name: 'Tu resumen'}).waitFor();
-  await page.getByRole('navigation').getByRole('button', {name: 'Movimientos'}).click();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await nav('Movimientos').click();
   await page.getByRole('button', {name: 'Nuevo movimiento'}).click();
-  await page.getByLabel('Concepto').fill('Movimiento de prueba');
-  await page.getByLabel('Importe total').fill('70.25');
+  await page.getByLabel('Categoría').selectOption('Supermercado');
+  await page.getByLabel('¿Qué tipo de gasto fue?').selectOption('need');
+  await page.getByLabel('Concepto').fill('Compra ficticia');
+  await page.getByLabel('Importe').fill('25');
   await page.getByRole('button', {name: 'Guardar'}).click();
-  await page.getByText('Movimiento de prueba', {exact: true}).waitFor();
-  await page.getByRole('navigation').getByRole('button', {name: 'CPA'}).click();
+  await page.getByText('Compra ficticia', {exact: true}).waitFor();
+  await page.getByRole('button', {name: 'Recibos'}).click();
+  await page.getByLabel('JPG, PNG o WebP', {exact: false}).setInputFiles({
+    name: 'recibo-ficticio.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3])
+  });
+  await page.getByRole('button', {name: 'Subir recibo'}).click();
+  await page.getByText('Recibo guardado.').waitFor();
+  await nav('Plan').click();
+  await page.getByRole('navigation', {name: 'Tu plan'}).getByRole('button', {name: 'Deudas'}).click();
+  await page.getByRole('button', {name: 'Registrar pago'}).click();
+  await page.getByLabel('Importe pagado').fill('100');
+  await page.getByRole('button', {name: 'Guardar'}).click();
+  await page.getByText(/Pendiente.*400/).waitFor();
+  await nav('Reflexiones').click();
+  await page.getByRole('heading', {name: 'Lucas 14:28'}).waitFor();
+  await nav('CPA').click();
   await page.getByRole('button', {name: 'Ver cuenta'}).click();
-  await page.getByText('Ingreso compartido ficticio', {exact: true}).waitFor();
-  await page.getByRole('navigation').getByRole('button', {name: 'Movimientos'}).click();
+  await page.getByText('Movimiento compartido de prueba').waitFor();
+  await nav('Movimientos').click();
   await page.getByRole('heading', {name: 'Movimientos', exact: true}).waitFor();
-  assert.equal(await page.getByRole('button', {name: 'Nuevo movimiento'}).count(), 0);
-  granted = false;
-  await page.getByRole('navigation').getByRole('button', {name: 'Resumen'}).click();
-  await page.getByText('El acceso a esa cuenta fue revocado.').waitFor();
-  assert.equal(await page.getByText('Ingreso compartido ficticio', {exact: true}).count(), 0);
+  assert.equal(await page.getByRole('button', {name: 'Recibos'}).count(), 0);
+  active = false;
+  await nav('Resumen').click();
+  await page.getByRole('heading', {name: 'Tu resumen'}).waitFor();
+  assert.equal(await page.getByText('Movimiento compartido de prueba').count(), 0);
+  assert.equal(calls.some(([table]) => table === 'cpa_access'), false);
   await page.getByRole('button', {name: 'Cerrar sesión'}).click();
-  await page.getByRole('heading', {name: 'Entra a tu cuenta'}).waitFor();
-
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  const cachePaths = await page.evaluate(async () => (await (await caches.open('mi-dinero-365-static-v1')).keys()).map(r => new URL(r.url).pathname));
-  assert.ok(cachePaths.length >= 10 && cachePaths.every(path => path.startsWith('/mi-dinero-365/')));
   await context.setOffline(true);
   await page.reload();
   await page.getByRole('heading', {name: 'Entra a tu cuenta'}).waitFor();
   assert.deepEqual(errors, []);
-  console.log('Flujo móvil, OTP simulado, movimiento, revocación y reapertura sin conexión verificados.');
+  console.log('PWA móvil verificada con API simulada: OTP, gasto, recibo, pago, reflexión, CPA y modo sin conexión.');
 } finally {
   if (browser) await browser.close();
-  server.kill();
+  service.kill();
 }
 

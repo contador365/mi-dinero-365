@@ -1,7 +1,7 @@
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 
-const files = new Set(['index.html', 'styles.css', 'app.js', 'finance.js', 'supabase.js', 'screens.js',
+const files = new Set(['index.html', 'styles.css', 'app.js', 'finance.js', 'data.js', 'supabase.js', 'screens.js',
   'planning.js', 'manifest.json', 'sw.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-180.png']);
 const mime = {html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8',
   js: 'text/javascript; charset=utf-8', json: 'application/manifest+json', png: 'image/png'};
