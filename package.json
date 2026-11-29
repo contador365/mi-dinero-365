@@ -1,0 +1,10 @@
+{
+  "name": "mi-dinero-365",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node tests/server.js",
+    "test": "node --test tests/*.test.js"
+  }
+}

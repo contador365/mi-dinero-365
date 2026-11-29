@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#113b32">
+  <meta name="description" content="Mi Dinero 365 — Administra con propósito">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Mi Dinero 365 — Administra con propósito</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-180.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#app" aria-label="Mi Dinero 365">
+      <img width="42" height="42" src="./icons/icon-192.png" alt="">
+      <span>Mi Dinero <b>365</b></span>
+    </a>
+    <button type="button" id="logout" class="quiet" hidden>Cerrar sesión</button>
+  </header>
+  <main id="app"></main>
+  <p id="notice" role="status" aria-live="polite" hidden></p>
+  <noscript>Activa JavaScript para usar Mi Dinero 365.</noscript>
+</body>
+</html>
