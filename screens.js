@@ -111,7 +111,9 @@ function metric(ctx, label, value, className = '') {
 
 function movementRow(ctx, item, actions = []) {
   const debt = ctx.debts.find(d => d.id === item.debt_id)?.name;
-  const detail = [dateLabel(item.occurred_on), item.category || debt || kinds[item.kind],
+  const chargedDebt = item.charged_to_debt_id && ctx.debts.find(d => d.id === item.charged_to_debt_id)?.name;
+  const chargeLabel = item.charged_to_debt_id ? (chargedDebt ? 'Cargado a ' + chargedDebt : 'Compra a crédito') : null;
+  const detail = [dateLabel(item.occurred_on), item.category || debt || kinds[item.kind], chargeLabel,
     spendingTypes[item.spending_type], item.linked ? 'Vinculado a deuda' : null].filter(Boolean).join(' · ');
   return row(item.description || item.merchant || item.category || kinds[item.kind], detail,
     (item.kind === 'income' ? '+' : '−') + ctx.money(item.amount), actions, item.kind === 'income' ? 'positive' : '');
@@ -127,6 +129,7 @@ export function dashboard(ctx) {
       transactions && debts ? metric(ctx, 'Disponible del mes', summary.cash_balance, 'balance') : null,
       transactions ? metric(ctx, 'Ingresos', summary.income) : null,
       transactions ? metric(ctx, 'Gastos registrados', summary.expenses) : null,
+      transactions && summary.credit_expenses > 0 ? metric(ctx, 'Compras a crédito del mes', summary.credit_expenses) : null,
       transactions ? metric(ctx, 'Ahorros del mes', summary.saving) : null,
       debts && transactions ? metric(ctx, 'Pagos de deuda sin movimiento vinculado', summary.debt_payments) : null
     ]),
@@ -169,18 +172,23 @@ function deleteAction(ctx, table, item, before) {
 
 
 
-function editMovement(ctx, item = {}, defaultGoal) {
-  const kindsForTx = Object.entries(kinds).filter(([key]) => key !== 'debt_payment');
+function editMovement(ctx, item = {}, {goal: defaultGoal, debt: defaultDebt} = {}) {
+  const kindsForTx = Object.entries(kinds).filter(([key]) => defaultDebt ? key === 'expense' : key !== 'debt_payment');
   const kind = select('kind', kindsForTx, item.kind || (defaultGoal ? 'saving' : 'expense'), true);
   const related = el('div', {class: 'related'});
   function renderRelated() {
     const choices = [...new Set(ctx.categories.filter(c => c.kind === kind.value && c.is_active).map(c => c.name))];
     if (item.kind === kind.value && item.category && !choices.includes(item.category)) choices.unshift(item.category);
     const chosenGoal = item.savings_goal_id || defaultGoal;
+    const chosenDebt = item.charged_to_debt_id || defaultDebt || '';
+    const debtChoices = ctx.debts.filter(d => d.status === 'active' || d.id === chosenDebt)
+      .map(d => [d.id, d.name]);
     related.replaceChildren(
       field('Categoría', select('category', [['', 'Seleccionar'], ...choices.map(name => [name, name])], item.category, true)),
       ...(kind.value === 'expense' ? [field('¿Qué tipo de gasto fue?', select('spending_type',
-        [['', 'Seleccionar'], ...Object.entries(spendingTypes)], item.spending_type, true))] : []),
+        [['', 'Seleccionar'], ...Object.entries(spendingTypes)], item.spending_type, true)),
+        field('Forma de pago', select('charged_to_debt_id', [['', 'Dinero disponible'], ...debtChoices], chosenDebt)),
+        defaultDebt ? muted('El gasto se carga a la deuda que selecciones.') : null] : []),
       ...(kind.value === 'saving' ? [field('Meta de ahorro', select('savings_goal_id', [['', 'Sin meta'],
         ...ctx.goals.filter(goal => goal.status === 'active' || goal.id === chosenGoal).map(goal => [goal.id, goal.name])],
         chosenGoal))] : [])
@@ -188,7 +196,7 @@ function editMovement(ctx, item = {}, defaultGoal) {
   }
   kind.addEventListener('change', renderRelated);
   renderRelated();
-  edit(ctx, item.id ? 'Editar movimiento' : 'Nuevo movimiento', [
+  edit(ctx, item.id ? 'Editar movimiento' : defaultDebt ? 'Registrar compra a crédito' : 'Nuevo movimiento', [
     field('Tipo', kind),
     field('Fecha', input('occurred_on', item.occurred_on || monthDate(ctx), {type: 'date', required: true})),
     field('Concepto', input('description', item.description || '', {maxlength: 160})),

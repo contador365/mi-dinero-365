@@ -49,7 +49,7 @@ function goals(ctx) {
       ], (ctx.access.transactions ? ctx.money(item.saved) + ' de ' + ctx.money(item.target)
         : 'Objetivo ' + ctx.money(item.target)) + (item.due_on ? ' · ' + dateLabel(item.due_on) : ''),
       ctx.access.transactions ? progress + '%' : null, ctx.client ? [] : [
-        item.status === 'active' ? button('Registrar aporte', () => editMovement(ctx, {}, item.id), {class: 'quiet'}) : null,
+        item.status === 'active' ? button('Registrar aporte', () => editMovement(ctx, {}, {goal: item.id}), {class: 'quiet'}) : null,
         button('Editar', () => goalEdit(ctx, item), {class: 'quiet'}), deleteAction(ctx, 'savings_goals', item)
       ].filter(Boolean), 'positive');
     }), 'Aún no hay metas de ahorro.')
@@ -68,15 +68,16 @@ const debtEdit = (ctx, item = {}) => edit(ctx, item.id ? 'Editar deuda' : 'Nueva
 
 function debts(ctx) {
   return section('Deudas', [
-    muted('Registra cada pago aquí una vez. Los cargos e intereses registrados en la deuda forman parte de su saldo.'),
+    muted('Registra una compra para aumentar el saldo de la deuda o un pago para reducirlo.'),
     ctx.client ? null : button('Nueva deuda', () => debtEdit(ctx), {class: 'primary'}),
     list(ctx.debts.map(item => {
       const credit = Number(item.balance) < 0;
       const detail = 'Saldo inicial ' + ctx.money(item.principal) + ' · pagado ' + ctx.money(item.paid);
       return row(item.name, detail, (credit ? 'A favor ' : 'Pendiente ') + ctx.money(Math.abs(item.balance)), ctx.client ? [] : [
+        item.status === 'active' ? button('Registrar compra', () => editMovement(ctx, {}, {debt: item.id}), {class: 'quiet'}) : null,
         button('Registrar pago', () => editPayment(ctx, {}, item.id), {class: 'quiet'}),
         button('Editar', () => debtEdit(ctx, item), {class: 'quiet'})
-      ]);
+      ].filter(Boolean));
     }), 'Aún no hay deudas registradas.')
   ]);
 }

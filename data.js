@@ -12,23 +12,26 @@ export const currentGrant = (grant, now = Date.now()) =>
   !grant.revoked_at && (!grant.expires_at || Date.parse(grant.expires_at) > now);
 
 export function summarize(transactions, payments) {
-  const totals = {income: 0, expenses: 0, saving: 0, debt_payments: 0};
+  const totals = {income: 0, expenses: 0, credit_expenses: 0, saving: 0, debt_payments: 0};
   const keys = {income: 'income', expense: 'expenses', saving: 'saving'};
   for (const t of transactions) {
-    if (Object.hasOwn(keys, t.transaction_type)) totals[keys[t.transaction_type]] += cents(String(t.amount));
+    if (!Object.hasOwn(keys, t.transaction_type)) continue;
+    const amount = cents(String(t.amount));
+    totals[keys[t.transaction_type]] += amount;
+    if (t.transaction_type === 'expense' && t.charged_to_debt_id) totals.credit_expenses += amount;
   }
   for (const payment of payments) {
     if (payment.movement_type === 'payment' && !payment.transaction_id) {
       totals.debt_payments += cents(String(payment.amount));
     }
   }
-  const {income, expenses, saving, debt_payments} = totals;
-  return {income: income / 100, expenses: expenses / 100, saving: saving / 100,
-    debt_payments: debt_payments / 100, cash_balance: (income - expenses - saving - debt_payments) / 100};
+  const {income, expenses, credit_expenses, saving, debt_payments} = totals;
+  return {income: income / 100, expenses: expenses / 100, credit_expenses: credit_expenses / 100, saving: saving / 100,
+    debt_payments: debt_payments / 100, cash_balance: (income - expenses + credit_expenses - saving - debt_payments) / 100};
 }
 
 export function transactionPayload(values) {
-  const {kind, amount, description, occurred_on, category, spending_type, savings_goal_id} = values;
+  const {kind, amount, description, occurred_on, category, spending_type, savings_goal_id, charged_to_debt_id} = values;
   if (!['income', 'expense', 'saving'].includes(kind) || cents(amount) <= 0 || !category || !occurred_on) {
     throw new Error('Selecciona el tipo, la fecha, la categoría y un importe válido.');
   }
@@ -37,6 +40,7 @@ export function transactionPayload(values) {
   }
   return {transaction_type: kind, transaction_date: occurred_on, amount, category, description: description.trim(),
     spending_type: kind === 'expense' ? spending_type : null,
+    charged_to_debt_id: kind === 'expense' ? charged_to_debt_id || null : null,
     savings_goal_id: kind === 'saving' ? savings_goal_id || null : null};
 }
 
@@ -86,7 +90,7 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
     access.savings ? api.list('savings_goal_progress', {...owned, order: 'name.asc,id.asc'}) : [],
     access.debts ? api.list('debt_progress', {...owned, order: 'name.asc,id.asc'}) : [],
     !client && ownSettings.show_bible_verses ? api.list('bible_verses', {is_active: 'eq.true', order: 'reference.asc,id.asc'}) : [],
-    client ? [] : api.list('debt_movements', {...owned, select: 'id,transaction_id', transaction_id: 'not.is.null', order: 'id.asc'}),
+    client ? [] : api.list('debt_movements', {...owned, select: 'id,transaction_id,managed_purchase', transaction_id: 'not.is.null', order: 'id.asc'}),
     client ? api.list('profiles', {id: 'eq.' + client, select: 'id,full_name'}) : [],
     !client && includeDirectory ? loadProfileDirectory(api, userId, grants, advisorActive) : new Map()
   ]);
@@ -97,7 +101,7 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
       Object.values(permissions).every(([flag]) => fresh[0][flag] === grant[flag]);
     if (!active || !same) return loadAccount(api, userId, '', month, includeDirectory);
   }
-  const linkIds = new Set(links.map(row => row.transaction_id));
+  const linkIds = new Set(links.filter(row => !row.managed_purchase).map(row => row.transaction_id));
   const entries = tx.map(row => ({...row, occurred_on: row.transaction_date, kind: row.transaction_type,
     linked: linkIds.has(row.id)}));
   const debtEntries = debtMoves.filter(row => !row.transaction_id).map(row => ({...row,
