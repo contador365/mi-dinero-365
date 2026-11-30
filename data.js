@@ -40,7 +40,28 @@ export function transactionPayload(values) {
     savings_goal_id: kind === 'saving' ? savings_goal_id || null : null};
 }
 
-export async function loadAccount(api, userId, selected, month) {
+async function loadProfileDirectory(api, userId, grants, advisorActive) {
+  const ids = new Set([userId]);
+  if (advisorActive) {
+    for (const grant of grants) {
+      if (grant.advisor_id === userId && currentGrant(grant)) ids.add(grant.client_id);
+    }
+  }
+  const requested = [...ids];
+  const profiles = new Map();
+  for (let i = 0; i < requested.length; i += 50) {
+    const batch = requested.slice(i, i + 50);
+    const rows = await api.list('profiles', {
+      select: 'id,full_name', id: 'in.(' + batch.join(',') + ')', order: 'id.asc'
+    });
+    for (const row of rows) {
+      if (ids.has(row.id)) profiles.set(row.id, row.full_name?.trim() || '');
+    }
+  }
+  return profiles;
+}
+
+export async function loadAccount(api, userId, selected, month, includeDirectory = false) {
   const [grants, advisors, settings] = await Promise.all([
     api.list('advisor_access', {order: 'granted_at.desc,id.asc'}),
     api.list('advisors', {select: 'user_id,professional_name,is_active', order: 'professional_name.asc,user_id.asc'}),
@@ -57,7 +78,7 @@ export async function loadAccount(api, userId, selected, month) {
   const last = monthAfter(month);
   const forMonth = column => ({...owned, order: column + '.desc,id.desc',
     and: '(' + column + '.gte.' + first + ',' + column + '.lt.' + last + ')'});
-  const [tx, debtMoves, categories, budgets, goals, debts, verses, links, profiles] = await Promise.all([
+  const [tx, debtMoves, categories, budgets, goals, debts, verses, links, profiles, profileNames] = await Promise.all([
     access.transactions ? api.list('transactions', forMonth('transaction_date')) : [],
     access.debts ? api.list('debt_movements', {...forMonth('movement_date'), movement_type: 'eq.payment'}) : [],
     client ? [] : api.list('categories', {or: '(user_id.is.null,user_id.eq.' + userId + ')', order: 'sort_order.asc,name.asc,id.asc'}),
@@ -66,14 +87,15 @@ export async function loadAccount(api, userId, selected, month) {
     access.debts ? api.list('debt_progress', {...owned, order: 'name.asc,id.asc'}) : [],
     !client && ownSettings.show_bible_verses ? api.list('bible_verses', {is_active: 'eq.true', order: 'reference.asc,id.asc'}) : [],
     client ? [] : api.list('debt_movements', {...owned, select: 'id,transaction_id', transaction_id: 'not.is.null', order: 'id.asc'}),
-    client ? api.list('profiles', {id: 'eq.' + client, select: 'id,full_name'}) : []
+    client ? api.list('profiles', {id: 'eq.' + client, select: 'id,full_name'}) : [],
+    !client && includeDirectory ? loadProfileDirectory(api, userId, grants, advisorActive) : new Map()
   ]);
   if (client) {
     const active = await api.rpc('has_advisor_access', {p_client_id: client, p_permission: 'profile'});
     const fresh = await api.list('advisor_access', {id: 'eq.' + grant.id});
     const same = fresh[0] && currentGrant(fresh[0]) &&
       Object.values(permissions).every(([flag]) => fresh[0][flag] === grant[flag]);
-    if (!active || !same) return loadAccount(api, userId, '', month);
+    if (!active || !same) return loadAccount(api, userId, '', month, includeDirectory);
   }
   const linkIds = new Set(links.map(row => row.transaction_id));
   const entries = tx.map(row => ({...row, occurred_on: row.transaction_date, kind: row.transaction_type,
@@ -83,7 +105,7 @@ export async function loadAccount(api, userId, selected, month) {
   const transactions = [...entries, ...debtEntries].sort((a, b) =>
     b.occurred_on.localeCompare(a.occurred_on) || b.id.localeCompare(a.id));
   return {client, access, grants, advisors, advisorActive, settings: ownSettings,
-    alias: profiles[0]?.full_name, currency: client ? null : ownSettings.currency,
+    profileNames, alias: profiles[0]?.full_name?.trim(), currency: client ? null : ownSettings.currency,
     transactions, categories: categories.map(row => ({...row, kind: row.transaction_type})),
     budgets: budgets.map(row => ({...row, amount: row.budget_amount, used: row.spent_amount, name: row.category})),
     goals: goals.map(row => ({...row, target: row.target_amount, saved: row.saved_amount, due_on: row.target_date})),

@@ -125,7 +125,7 @@ async function load({silent = false} = {}) {
     drawLoading();
   }
   try {
-    const account = await loadAccount(api, myId, chosen, month);
+    const account = await loadAccount(api, myId, chosen, month, section === 'share');
     if (current !== generation) return;
     if (chosen && !account.client) message('Esta autorización ya no está activa.');
     client = account.client;
@@ -157,7 +157,7 @@ function render() {
   const alias = state.alias;
   skeleton(el('section', {class: 'content'}, [
     client ? el('aside', {class: 'access-banner'}, [
-      el('span', {}, ['Cuenta compartida · ', el('strong', {}, alias || 'Solo lectura')]),
+      el('span', {}, ['Cuenta compartida · ', el('strong', {}, alias || 'Titular sin nombre')]),
       button('Volver a mi cuenta', () => context.setClient(''), {class: 'quiet'})
     ]) : null,
     child

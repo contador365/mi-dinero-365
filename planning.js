@@ -177,10 +177,27 @@ function revokeAccess(ctx, grant) {
   }, ctx.report));
 }
 
+function editProfileName(ctx, name) {
+  dialog('Nombre para tu asesor', close => form([
+    muted('Los asesores activos que autorices podrán ver este nombre.'),
+    field('Nombre del titular', input('full_name', name, {
+      autocomplete: 'name', maxlength: 100, required: true
+    }))
+  ], 'Guardar nombre', async ({full_name}) => {
+    const trimmed = full_name.trim();
+    if (!trimmed) throw new Error('Escribe el nombre que quieres mostrar.');
+    await ctx.api.save('profiles', {full_name: trimmed}, ctx.user.id);
+    close();
+    ctx.message('Nombre guardado.');
+    await ctx.load();
+  }, ctx.report));
+}
+
 export function sharing(ctx) {
   if (ctx.client) return empty('Vuelve a tu cuenta para gestionar tus autorizaciones.');
   const outgoing = ctx.grants.filter(grant => grant.client_id === ctx.user.id);
   const incoming = ctx.grants.filter(grant => grant.advisor_id === ctx.user.id);
+  const myName = ctx.profileNames.get(ctx.user.id) || '';
   const hasAdvisors = ctx.advisors.some(advisor => advisor.is_active && advisor.user_id !== ctx.user.id);
   const advisorNames = new Map(ctx.advisors.map(advisor => [advisor.user_id, advisor]));
   const details = grant => [
@@ -191,11 +208,16 @@ export function sharing(ctx) {
     heading('Acceso CPA', 'Administra quién puede consultar tu información.',
       button('Autorizar CPA', () => grantAccess(ctx), {class: 'primary', disabled: !hasAdvisors})),
     hasAdvisors ? null : empty('Aún no hay otro asesor activo en el directorio.'),
+    section('Mi nombre para el CPA', [
+      myName ? el('strong', {}, myName) : muted('Agrega tu nombre para que el asesor pueda reconocer tu cuenta.'),
+      button(myName ? 'Editar mi nombre' : 'Agregar mi nombre', () => editProfileName(ctx, myName), {class: 'quiet'})
+    ]),
     section('Accesos que otorgaste', [list(outgoing.map(grant => row(advisorNames.get(grant.advisor_id)?.professional_name || 'Asesor',
       details(grant), null, grant.revoked_at ? [] : [
         button('Revocar', () => revokeAccess(ctx, grant), {class: 'quiet danger'})
       ])), 'Aún no has autorizado a un CPA.')]),
-    ctx.advisorActive ? section('Cuentas que puedes consultar', [list(incoming.map(grant => row('Cuenta compartida',
+    ctx.advisorActive ? section('Cuentas que puedes consultar', [list(incoming.map(grant => row(
+      currentGrant(grant) ? ctx.profileNames.get(grant.client_id) || 'Titular sin nombre' : 'Cuenta compartida',
       details(grant), null, currentGrant(grant) ? [
         button('Ver cuenta', () => ctx.setClient(grant.client_id), {class: 'quiet'})
       ] : [])), 'Aún no tienes cuentas compartidas.')]) : null
