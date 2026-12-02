@@ -161,11 +161,11 @@ const incomeSeries = [
 ];
 const budgetSeries = [
   {key: 'planned', style: 'series-income', label: 'Presupuesto'},
-  {key: 'actual', style: 'series-expense', label: 'Gasto real en categorías presupuestadas'}
+  {key: 'actual', style: 'series-expense', label: 'Gasto real total'}
 ];
 const monthName = new Intl.DateTimeFormat('es', {month: 'short', timeZone: 'UTC'});
 
-function budgetReport(ctx, report, annual) {
+function budgetReport(ctx, report, summary, annual) {
   if (!ctx.access.budgets) return null;
   const actualVisible = ctx.access.transactions;
   const amountLabel = value => value === null ? '—' : ctx.money(value);
@@ -185,13 +185,23 @@ function budgetReport(ctx, report, annual) {
     actualVisible && report.hasBudget ? pairChart(ctx, [report], budgetSeries) : null,
     el('div', {class: 'report-budget-metrics'}, [
       report.hasBudget ? metric(ctx, 'Presupuesto total', report.planned) : null,
-      report.hasBudget && actualVisible ? metric(ctx, 'Gasto en categorías presupuestadas', report.actual) : null,
+      report.hasBudget && actualVisible ? metric(ctx, 'Gasto real total', report.actual) : null,
       report.hasBudget && actualVisible ? metric(ctx,
         report.remaining < 0 ? 'Exceso sobre el presupuesto' : 'Saldo por gastar', Math.abs(report.remaining),
         report.remaining < 0 ? 'report-over' : 'report-remaining') : null,
       actualVisible && report.unplanned > 0 ? metric(ctx, 'Gastos en categorías sin presupuesto', report.unplanned) : null
     ]),
-    annual && report.hasBudget && actualVisible ? muted('Se suman los presupuestos del año y se comparan con todo el gasto anual de esas categorías.') : null,
+    report.hasBudget && actualVisible ? el('div', {class: 'report-balance-comparison'}, [
+      el('h3', {}, 'Balance con presupuesto y balance real'),
+      muted('Ambos usan tus ingresos reales del período. El primero resta el presupuesto de gastos y el segundo resta todos los gastos reales.'),
+      el('div', {class: 'report-budget-metrics'}, [
+        metric(ctx, 'Balance con presupuesto', report.plannedBalance,
+          report.plannedBalance < 0 ? 'report-over' : ''),
+        metric(ctx, 'Balance real', summary.spending_balance, summary.spending_balance < 0 ? 'report-over' : '')
+      ])
+    ]) : null,
+    annual && report.hasBudget && actualVisible ? muted('El presupuesto anual suma los presupuestos mensuales. El gasto real incluye todas las categorías.') : null,
+    !report.hasBudget && actualVisible ? muted('Agrega un presupuesto de gastos en Plan para comparar tu balance.') : null,
     !actualVisible ? muted('Para ver el gasto real se necesita permiso de Movimientos.') : null,
     table
   ]);
@@ -228,6 +238,9 @@ export function dashboard(ctx) {
         summary.cash_balance < 0 ? 'Usaste más dinero del que entró.' : 'Lo que queda de tus ingresos de este período.') : null,
       metric(ctx, 'Ingresos', summary.income),
       metric(ctx, annual ? 'Gastos del año' : 'Gastos del mes', summary.expenses),
+      metric(ctx, 'Balance de ingresos y gastos', summary.spending_balance,
+        summary.spending_balance < 0 ? 'report-spending-balance report-over' : 'report-spending-balance',
+        'Ingresos menos todos los gastos, incluidos los gastos sin presupuesto.'),
       summary.credit_expenses > 0 ? metric(ctx, 'Gastos pagados con deuda', summary.credit_expenses, 'report-credit',
         'Ten cuidado. Estos gastos ya cuentan en el total y aumentan tu deuda.') : null
     ]) : null,
@@ -236,7 +249,7 @@ export function dashboard(ctx) {
       flow.some(row => row.income || row.expenses) ? pairChart(ctx, flow, incomeSeries)
         : empty('Aún no hay ingresos ni gastos en este período.')
     ]) : null,
-    budgetReport(ctx, comparison, annual),
+    budgetReport(ctx, comparison, summary, annual),
     !annual && (transactions || debts) ? section('Movimientos recientes', [
       list(ctx.transactions.slice(0, 5).map(item => movementRow(ctx, item)), 'Este mes aún no tiene movimientos visibles.'),
       button('Ver movimientos', () => ctx.navigate('movements'), {class: 'quiet'})

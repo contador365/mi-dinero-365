@@ -1,4 +1,4 @@
-const cacheName = 'mi-dinero-365-static-v6';
+const cacheName = 'mi-dinero-365-static-v7';
 const scope = self.registration.scope;
 const prefix = 'mi-dinero-365-static-';
 const shell = ['./', './index.html', './styles.css', './app.js', './finance.js', './data.js', './supabase.js',

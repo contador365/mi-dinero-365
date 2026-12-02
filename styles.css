@@ -186,3 +186,7 @@ dialog::backdrop { background: #102d24a0; }
 .cash-breakdown { width: 100%; margin: 0; }
 .cash-breakdown > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5rem, 40%); gap: .8rem; border-top: 1px solid var(--line); padding: .7rem 0; align-items: baseline; }
 .cash-breakdown dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.report-totals .metric.report-spending-balance { grid-column: 1 / -1; }
+.report-balance-comparison { display: grid; width: 100%; gap: .65rem; padding: .85rem 0; border-top: 1px solid var(--line); }
+.report-balance-comparison h3 { margin: 0; font-size: 1rem; }

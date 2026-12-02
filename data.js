@@ -45,6 +45,7 @@ export function summarize(transactions, payments, linkedPayments = new Map()) {
   const {income, expenses, credit_expenses, saving, debt_payments} = totals;
   const cashExpenses = expenses - credit_expenses;
   return {income: income / 100, expenses: expenses / 100, credit_expenses: credit_expenses / 100, saving: saving / 100,
+    spending_balance: (income - expenses) / 100,
     cash_expenses: cashExpenses / 100, debt_payments: debt_payments / 100,
     cash_balance: (income - cashExpenses - saving - debt_payments) / 100};
 }
@@ -81,8 +82,10 @@ export function budgetComparison(budgets, transactions, canReadActual, linkedPay
     const row = getCategory(budget.category);
     row.planned = (row.planned ?? 0) + cents(String(budget.budget_amount));
   }
+  let income = 0;
   if (canReadActual) {
     for (const movement of transactions) {
+      if (movement.transaction_type === 'income') income += cents(String(movement.amount));
       if (movement.transaction_type !== 'expense') continue;
       const amount = cents(String(movement.amount));
       const expense = amount - linkedPaymentPortion(movement, amount, linkedPayments);
@@ -102,10 +105,12 @@ export function budgetComparison(budgets, transactions, canReadActual, linkedPay
       remaining: canReadActual && row.planned !== null ? (row.planned - row.actual) / 100 : null};
   });
   const hasBudget = rows.some(row => row.planned !== null);
+  const actual = totals.actual + totals.unplanned;
   return {rows, hasBudget, planned: totals.planned / 100,
-    actual: canReadActual ? totals.actual / 100 : null,
+    actual: canReadActual ? actual / 100 : null,
     unplanned: canReadActual ? totals.unplanned / 100 : null,
-    remaining: canReadActual && hasBudget ? (totals.planned - totals.actual) / 100 : null};
+    remaining: canReadActual && hasBudget ? (totals.planned - actual) / 100 : null,
+    plannedBalance: canReadActual && hasBudget ? (income - totals.planned) / 100 : null};
 }
 
 async function loadAnnualReport(api, owned, access, year, links) {
