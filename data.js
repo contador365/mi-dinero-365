@@ -1,4 +1,4 @@
-import {cents, monthAfter} from './finance.js';
+import {cents, monthAfter, spendingTypes} from './finance.js';
 
 export const permissions = {
   transactions: ['can_view_transactions', 'Movimientos'],
@@ -24,6 +24,24 @@ function linkedPaymentAmounts(links) {
 function linkedPaymentPortion(movement, amount, linkedPayments) {
   if (movement.charged_to_debt_id) return 0;
   return Math.min(amount, linkedPayments.get(movement.id) ?? 0);
+}
+
+function expenseCents(movement, linkedPayments) {
+  if (movement.transaction_type !== 'expense') return 0;
+  const amount = cents(String(movement.amount));
+  return amount - linkedPaymentPortion(movement, amount, linkedPayments);
+}
+
+export function summarizeSpendingTypes(transactions, linkedPayments = new Map()) {
+  const classes = Object.keys(spendingTypes);
+  const amounts = Object.fromEntries(classes.map(key => [key, 0]));
+  let total = 0;
+  for (const movement of transactions) {
+    const expense = expenseCents(movement, linkedPayments);
+    total += expense;
+    if (Object.hasOwn(amounts, movement.spending_type)) amounts[movement.spending_type] += expense;
+  }
+  return classes.map(key => ({key, amount: amounts[key] / 100, share: total ? amounts[key] / total : 0}));
 }
 
 export function summarize(transactions, payments, linkedPayments = new Map()) {
@@ -118,9 +136,7 @@ export function budgetComparison(budgets, transactions, canReadActual, linkedPay
   if (canReadActual) {
     for (const movement of transactions) {
       if (movement.transaction_type === 'income') income += cents(String(movement.amount));
-      if (movement.transaction_type !== 'expense') continue;
-      const amount = cents(String(movement.amount));
-      const expense = amount - linkedPaymentPortion(movement, amount, linkedPayments);
+      const expense = expenseCents(movement, linkedPayments);
       if (expense) getCategory(movement.category).actual += expense;
     }
   }
@@ -268,14 +284,15 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
   const actualByCategory = new Map(comparison.rows.map(row => [categoryKey(row.name), row]));
   const linkIds = new Set(links.filter(row => !row.managed_purchase).map(row => row.transaction_id));
   const entries = tx.map(row => ({...row, occurred_on: row.transaction_date, kind: row.transaction_type,
-    linked: linkIds.has(row.id)}));
+    linked: linkIds.has(row.id),
+    spendingClass: expenseCents(row, linkedPayments) && Object.hasOwn(spendingTypes, row.spending_type) ? row.spending_type : null}));
   const debtEntries = debtMoves.filter(row => !row.transaction_id).map(row => ({...row,
     occurred_on: row.movement_date, kind: 'debt_payment', description: row.notes || 'Pago de deuda'}));
   const transactions = [...entries, ...debtEntries].sort((a, b) =>
     b.occurred_on.localeCompare(a.occurred_on) || b.id.localeCompare(a.id));
   return {client, access, grants, advisors, advisorActive, settings: ownSettings,
     profileNames, alias: profiles[0]?.full_name?.trim(), currency: client ? null : ownSettings.currency,
-    transactions, categories: categories.map(row => ({...row, kind: row.transaction_type})),
+    transactions, spendingTypesSummary: summarizeSpendingTypes(tx, linkedPayments), categories: categories.map(row => ({...row, kind: row.transaction_type})),
     budgets: budgets.map(row => {
       const actual = actualByCategory.get(categoryKey(row.category));
       return {...row, amount: row.budget_amount, used: actual?.actual, remaining_amount: actual?.remaining, name: row.category};

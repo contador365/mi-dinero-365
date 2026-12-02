@@ -110,13 +110,38 @@ function metric(ctx, label, value, className = '', detail = '') {
     detail ? el('p', {class: 'metric-note'}, detail) : null]);
 }
 
+const spendingIcons = {need: '✓', want: '★', impulse: '!'};
+const spendingShare = new Intl.NumberFormat('es', {style: 'percent', maximumFractionDigits: 1});
+
+function spendingBadge(type) {
+  return el('span', {class: 'spending-badge spending-' + type}, [
+    el('span', {class: 'spending-icon', 'aria-hidden': 'true'}, spendingIcons[type]),
+    el('span', {}, spendingTypes[type])
+  ]);
+}
+
+function spendingOverview(ctx) {
+  return section('Gastos del mes por clasificación', [
+    el('div', {class: 'spending-overview'}, ctx.spendingTypesSummary.map(item =>
+      el('article', {class: 'spending-tile spending-' + item.key}, [
+        spendingBadge(item.key),
+        el('strong', {class: 'spending-amount'}, ctx.money(item.amount)),
+        el('span', {class: 'spending-percent'}, spendingShare.format(item.share) + ' del total')
+      ])))
+  ]);
+}
+
 function movementRow(ctx, item, actions = []) {
   const debt = ctx.debts.find(d => d.id === item.debt_id)?.name;
   const chargedDebt = item.charged_to_debt_id && ctx.debts.find(d => d.id === item.charged_to_debt_id)?.name;
   const chargeLabel = item.charged_to_debt_id ? (chargedDebt ? 'Cargado a ' + chargedDebt : 'Compra a crédito') : null;
   const detail = [dateLabel(item.occurred_on), item.category || debt || kinds[item.kind], chargeLabel,
-    spendingTypes[item.spending_type], item.linked ? 'Vinculado a deuda' : null].filter(Boolean).join(' · ');
-  return row(item.description || item.merchant || item.category || kinds[item.kind], detail,
+    item.linked ? 'Vinculado a deuda' : null].filter(Boolean).join(' · ');
+  const title = item.description || item.merchant || item.category || kinds[item.kind];
+  const labeledTitle = item.spendingClass ? el('span', {class: 'spending-row-title'}, [
+    el('span', {}, title), spendingBadge(item.spendingClass)
+  ]) : title;
+  return row(labeledTitle, detail,
     (item.kind === 'income' ? '+' : '−') + ctx.money(item.amount), actions, item.kind === 'income' ? 'positive' : '');
 }
 
@@ -475,6 +500,7 @@ export function movements(ctx) {
   return el('div', {class: 'flow'}, [
     heading('Movimientos', 'Ingresos, gastos, ahorros y pagos de deuda.', add),
     el('div', {class: 'toolbar'}, [period(ctx)]),
+    ctx.access.transactions ? spendingOverview(ctx) : null,
     section('Actividad del mes', [list(ctx.transactions.map(item => movementRow(ctx, item, movementActions(ctx, item))),
       'Este mes aún no tiene movimientos visibles.')])
   ]);
