@@ -12,20 +12,38 @@ function budgetEdit(ctx, item = {}) {
   ], 'budgets', item.id, data => ({...data, budget_month: ctx.month + '-01'}));
 }
 
+function incomePlanEdit(ctx) {
+  const plan = ctx.incomePlan;
+  edit(ctx, plan ? 'Editar ingreso previsto' : 'Agregar ingreso previsto', [
+    field('Importe que esperas recibir', amount('amount', plan?.amount, '0'))
+  ], 'monthly_income_plans', plan?.id, data => ({amount: data.amount, budget_month: ctx.month + '-01'}),
+  'Ingreso previsto guardado.');
+}
+
 function budgets(ctx) {
-  return section('Presupuestos del mes', [
-    el('div', {class: 'toolbar'}, [
-      period(ctx), ctx.client ? null : button('Nuevo presupuesto', () => budgetEdit(ctx), {
-        class: 'primary', disabled: !ctx.categories.some(c => c.kind === 'expense' && c.is_active)
-      })
+  const incomePlan = ctx.incomePlan;
+  return el('div', {class: 'flow'}, [
+    el('div', {class: 'toolbar'}, [period(ctx)]),
+    section('Ingreso previsto del mes', [
+      incomePlan ? el('strong', {}, ctx.money(incomePlan.amount))
+        : empty('Todavía no has anotado cuánto esperas recibir este mes.'),
+      !ctx.client ? el('div', {class: 'actions'}, [
+        button(incomePlan ? 'Editar ingreso previsto' : 'Agregar ingreso previsto', () => incomePlanEdit(ctx), {class: 'primary'}),
+        incomePlan ? deleteAction(ctx, 'monthly_income_plans', incomePlan) : null
+      ]) : null
     ]),
-    !ctx.access.transactions ? muted('Para calcular el gasto se necesita acceso a los movimientos.') : null,
-    list(ctx.budgets.map(item => row(item.name,
-      ctx.access.transactions ? ctx.money(item.used) + ' usados de ' + ctx.money(item.amount) : 'Límite del mes',
-      ctx.money(ctx.access.transactions ? item.remaining_amount : item.amount), ctx.client ? [] : [
-        button('Editar', () => budgetEdit(ctx, item), {class: 'quiet'}),
-        deleteAction(ctx, 'budgets', item)
-      ], ctx.access.transactions && Number(item.remaining_amount) < 0 ? 'danger-text' : 'positive')), 'Aún no hay presupuestos para este mes.')
+    section('Presupuesto de gastos', [
+      ctx.client ? null : button('Nuevo presupuesto', () => budgetEdit(ctx), {
+        class: 'primary', disabled: !ctx.categories.some(c => c.kind === 'expense' && c.is_active)
+      }),
+      !ctx.access.transactions ? muted('Para calcular el gasto se necesita acceso a los movimientos.') : null,
+      list(ctx.budgets.map(item => row(item.name,
+        ctx.access.transactions ? ctx.money(item.used) + ' usados de ' + ctx.money(item.amount) : 'Límite del mes',
+        ctx.money(ctx.access.transactions ? item.remaining_amount : item.amount), ctx.client ? [] : [
+          button('Editar', () => budgetEdit(ctx, item), {class: 'quiet'}),
+          deleteAction(ctx, 'budgets', item)
+        ], ctx.access.transactions && Number(item.remaining_amount) < 0 ? 'danger-text' : 'positive')), 'Aún no hay presupuestos para este mes.')
+    ])
   ]);
 }
 

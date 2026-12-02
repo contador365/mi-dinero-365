@@ -165,7 +165,21 @@ const budgetSeries = [
 ];
 const monthName = new Intl.DateTimeFormat('es', {month: 'short', timeZone: 'UTC'});
 
-function budgetReport(ctx, report, summary, annual) {
+function incomePlanReport(ctx, report, annual) {
+  if (!ctx.access.budgets) return null;
+  const withinPlan = annual && report.months < 12;
+  return section(annual ? 'Ingresos previstos y recibidos del año' : 'Ingresos previstos y recibidos del mes', [
+    report.months ? el('div', {class: 'report-budget-metrics'}, [
+      metric(ctx, 'Ingreso previsto', report.expected),
+      report.actual !== null ? metric(ctx, 'Ingreso recibido', report.actual) : null,
+      report.variance !== null ? metric(ctx, 'Diferencia', report.variance, report.variance < 0 ? 'report-over' : 'report-remaining') : null
+    ]) : empty(annual ? 'Aún no hay ingresos previstos para este año.' : 'Aún no hay un ingreso previsto para este mes.'),
+    report.months && withinPlan ? muted('Comparación de los ' + report.months + ' de 12 meses con ingreso previsto.') : null,
+    report.months && !ctx.access.transactions ? muted('Para ver los ingresos recibidos se necesita permiso de Movimientos.') : null
+  ]);
+}
+
+function budgetReport(ctx, report, summary, annual, usesPlannedIncome) {
   if (!ctx.access.budgets) return null;
   const actualVisible = ctx.access.transactions;
   const amountLabel = value => value === null ? '—' : ctx.money(value);
@@ -193,7 +207,9 @@ function budgetReport(ctx, report, summary, annual) {
     ]),
     report.hasBudget && actualVisible ? el('div', {class: 'report-balance-comparison'}, [
       el('h3', {}, 'Balance con presupuesto y balance real'),
-      muted('Ambos usan tus ingresos reales del período. El primero resta el presupuesto de gastos y el segundo resta todos los gastos reales.'),
+      muted(usesPlannedIncome
+        ? 'El balance con presupuesto resta los gastos previstos del ingreso previsto. El balance real usa lo que ingresó y lo que gastaste.'
+        : 'Ambos usan tus ingresos reales del período. El primero resta el presupuesto de gastos y el segundo resta todos los gastos reales.'),
       el('div', {class: 'report-budget-metrics'}, [
         metric(ctx, 'Balance con presupuesto', report.plannedBalance,
           report.plannedBalance < 0 ? 'report-over' : ''),
@@ -225,6 +241,8 @@ export function dashboard(ctx) {
   const annual = ctx.reportMode === 'year';
   const summary = annual ? ctx.annual.summary : ctx.summaries[0];
   const comparison = annual ? ctx.annual.budgetReport : ctx.budgetReport;
+  const incomePlan = annual ? ctx.annual.incomePlanReport : ctx.incomePlanReport;
+  const usesPlannedIncome = annual ? incomePlan.months === 12 : incomePlan.months > 0;
   const {transactions, debts} = ctx.access;
   const flow = annual ? ctx.annual.monthlyFlow.map(row => ({...row,
     label: monthName.format(new Date(row.month + '-01T00:00:00Z'))})) : [summary];
@@ -249,7 +267,8 @@ export function dashboard(ctx) {
       flow.some(row => row.income || row.expenses) ? pairChart(ctx, flow, incomeSeries)
         : empty('Aún no hay ingresos ni gastos en este período.')
     ]) : null,
-    budgetReport(ctx, comparison, summary, annual),
+    incomePlanReport(ctx, incomePlan, annual),
+    budgetReport(ctx, comparison, summary, annual, usesPlannedIncome),
     !annual && (transactions || debts) ? section('Movimientos recientes', [
       list(ctx.transactions.slice(0, 5).map(item => movementRow(ctx, item)), 'Este mes aún no tiene movimientos visibles.'),
       button('Ver movimientos', () => ctx.navigate('movements'), {class: 'quiet'})
