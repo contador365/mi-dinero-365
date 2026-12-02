@@ -111,7 +111,7 @@ function skeleton(content) {
 function navigate(id) {
   section = id;
   window.scrollTo({top: 0});
-  if (state && !client && id !== 'share' && !(id === 'home' && reportMode === 'year' && !state.annual)) render();
+  if (state && !client && !['home', 'share'].includes(id)) render();
   else void load();
 }
 
@@ -130,7 +130,7 @@ async function load({silent = false} = {}) {
   }
   try {
     const year = section === 'home' && reportMode === 'year' ? reportYear : null;
-    const account = await loadAccount(api, myId, chosen, month, section === 'share', year);
+    const account = await loadAccount(api, myId, chosen, month, section === 'share', year, section === 'home');
     if (current !== generation) return;
     if (chosen && !account.client) message('Esta autorización ya no está activa.');
     client = account.client;
@@ -164,8 +164,7 @@ function render() {
     setReportMode(value) {
       if (value === reportMode) return;
       reportMode = value;
-      if (value === 'year' && !state.annual) void load();
-      else render();
+      void load();
     },
     setReportYear(value) {
       if (!/^\d{4}$/.test(value) || Number(value) < 1900 || Number(value) > 9998 || value === reportYear) return;

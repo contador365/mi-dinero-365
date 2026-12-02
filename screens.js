@@ -1,4 +1,4 @@
-import {kinds, spendingTypes, localDate, dateLabel} from './finance.js';
+import {cents, kinds, spendingTypes, localDate, dateLabel} from './finance.js';
 import {transactionPayload} from './data.js';
 
 export function el(tag, attrs = {}, children = []) {
@@ -223,17 +223,48 @@ function budgetReport(ctx, report, summary, annual, usesPlannedIncome) {
   ]);
 }
 
-function cashBreakdown(ctx, summary) {
+function editCashOpening(ctx, opening) {
+  edit(ctx, opening ? 'Editar saldo inicial' : 'Configurar saldo inicial', [
+    field('Mes desde el que quieres llevar el saldo', input('start_month',
+      opening?.start_month.slice(0, 7) || (ctx.reportMode === 'year' ? ctx.reportYear + '-01' : ctx.month),
+      {type: 'month', min: '1900-01', max: '9998-12', required: true})),
+    field('Dinero disponible al comenzar ese mes', input('amount', opening?.amount, {
+      type: 'number', min: '-9999999999.99', max: '9999999999.99', step: '0.01', inputmode: 'decimal', required: true
+    }))
+  ], 'cash_openings', opening?.id, values => {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(values.start_month)) throw new Error('Selecciona un mes válido.');
+    cents(values.amount.replace(/^-/, ''));
+    return {start_month: values.start_month + '-01', amount: values.amount};
+  }, 'Saldo inicial guardado.');
+}
+
+function cashReport(ctx, annual) {
+  const report = ctx.cash;
+  if (!report) return null;
+  const {opening, movement, initial, ending, start} = report;
+  const canShow = !opening || start;
   const lines = [
-    ['Ingresos', summary.income, '+'],
-    ['Gastos pagados con tu dinero', summary.cash_expenses, '−'],
-    ['Pagos de deuda (tarjetas y préstamos)', summary.debt_payments, '−']
+    ['Saldo inicial', initial, ''],
+    ['Ingresos', movement.income, '+'],
+    ['Gastos', movement.expenses, '−'],
+    ['Abonos a hipotecas, tarjetas y otras deudas', movement.debt_payments, '−'],
+    ['Gastos cargados a deuda', movement.credit_expenses, '+'],
+    ['Dinero apartado para ahorrar', movement.saving, '−']
   ];
-  if (summary.saving) lines.push(['Dinero apartado para ahorrar', summary.saving, '−']);
-  return section('Cómo se calcula el disponible', [
-    el('dl', {class: 'cash-breakdown'}, lines.map(([label, value, sign]) => el('div', {}, [
-      el('dt', {}, label), el('dd', {}, (value ? sign + ' ' : '') + ctx.money(value))
-    ])))
+  return section('Flujo de efectivo', [
+    !ctx.client ? button(opening ? 'Editar saldo inicial' : 'Configurar saldo inicial',
+      () => editCashOpening(ctx, opening), {class: 'quiet'}) : null,
+    !opening ? muted('Indica cuánto dinero tenías al iniciar un mes. Desde ahí, el saldo final pasa al período siguiente automáticamente.') : null,
+    opening && !start ? empty('Tu saldo inicial empieza el ' + dateLabel(opening.start_month) + '.') : null,
+    opening && start && annual && !start.endsWith('-01')
+      ? muted('Este año muestra el flujo desde el ' + dateLabel(opening.start_month) + '.') : null,
+    canShow ? el('dl', {class: 'cash-breakdown'}, lines.filter(([, value]) => value !== null)
+      .map(([label, value, sign]) => el('div', {}, [
+        el('dt', {}, label), el('dd', {}, (value && sign ? sign + ' ' : '') + ctx.money(value))
+      ]))) : null,
+    canShow ? metric(ctx, ending === null ? (annual ? 'Movimiento neto del año' : 'Movimiento neto del mes') : 'Saldo final disponible',
+      ending ?? movement.cash_balance, (ending ?? movement.cash_balance) < 0 ? 'balance report-negative' : 'balance') : null,
+    canShow ? muted('Una compra con tarjeta ya está en Gastos. Aquí se suma de vuelta porque el dinero sale cuando pagas la deuda.') : null
   ]);
 }
 
@@ -247,36 +278,30 @@ export function dashboard(ctx) {
   const flow = annual ? ctx.annual.monthlyFlow.map(row => ({...row,
     label: monthName.format(new Date(row.month + '-01T00:00:00Z'))})) : [summary];
   return el('div', {class: 'flow report'}, [
-    heading(ctx.client ? 'Resumen compartido' : 'Tu resumen',
-      annual ? 'Ingresos, gastos y presupuesto de enero a diciembre.' : 'Ingresos, gastos y presupuesto del mes.', reportControls(ctx)),
+    heading(ctx.client ? 'Resumen compartido' : 'Tu resumen', null, reportControls(ctx)),
     ctx.client ? muted('Consulta al titular sobre la moneda de estos importes.') : null,
-    transactions ? el('div', {class: 'metrics report-totals'}, [
-      debts ? metric(ctx, annual ? 'Disponible del año' : 'Disponible del mes', summary.cash_balance,
-        summary.cash_balance < 0 ? 'balance report-negative' : 'balance',
-        summary.cash_balance < 0 ? 'Usaste más dinero del que entró.' : 'Lo que queda de tus ingresos de este período.') : null,
-      metric(ctx, 'Ingresos', summary.income),
-      metric(ctx, annual ? 'Gastos del año' : 'Gastos del mes', summary.expenses),
-      metric(ctx, 'Balance de ingresos y gastos', summary.spending_balance,
-        summary.spending_balance < 0 ? 'report-spending-balance report-over' : 'report-spending-balance',
-        'Ingresos menos todos los gastos, incluidos los gastos sin presupuesto.'),
-      summary.credit_expenses > 0 ? metric(ctx, 'Gastos pagados con deuda', summary.credit_expenses, 'report-credit',
-        'Ten cuidado. Estos gastos ya cuentan en el total y aumentan tu deuda.') : null
-    ]) : null,
-    transactions && debts ? cashBreakdown(ctx, summary) : null,
     transactions ? section(annual ? 'Ingresos y gastos por mes' : 'Ingresos y gastos del mes', [
+      el('div', {class: 'report-budget-metrics report-totals'}, [
+        metric(ctx, 'Ingresos', summary.income),
+        metric(ctx, 'Gastos', summary.expenses),
+        metric(ctx, 'Balance de ingresos y gastos', summary.spending_balance,
+          summary.spending_balance < 0 ? 'report-spending-balance report-over' : 'report-spending-balance',
+          'Ingresos menos gastos.'),
+        summary.credit_expenses > 0 ? metric(ctx, 'Gastos pagados con deuda', summary.credit_expenses, 'report-credit',
+          'Ten cuidado. Estos gastos ya cuentan en el total y aumentan tu deuda.') : null
+      ]),
       flow.some(row => row.income || row.expenses) ? pairChart(ctx, flow, incomeSeries)
         : empty('Aún no hay ingresos ni gastos en este período.')
     ]) : null,
-    incomePlanReport(ctx, incomePlan, annual),
-    budgetReport(ctx, comparison, summary, annual, usesPlannedIncome),
-    !annual && (transactions || debts) ? section('Movimientos recientes', [
-      list(ctx.transactions.slice(0, 5).map(item => movementRow(ctx, item)), 'Este mes aún no tiene movimientos visibles.'),
-      button('Ver movimientos', () => ctx.navigate('movements'), {class: 'quiet'})
+    transactions && debts ? cashReport(ctx, annual) : null,
+    ctx.access.budgets ? el('div', {class: 'flow'}, [
+      el('h2', {}, 'Presupuesto'),
+      incomePlanReport(ctx, incomePlan, annual),
+      budgetReport(ctx, comparison, summary, annual, usesPlannedIncome)
     ]) : null,
     !transactions && !ctx.access.budgets ? empty('Puedes consultar los módulos autorizados desde Plan.') : null
   ]);
 }
-
 
 function dialog(title, contents) {
   const modal = el('dialog', {'aria-label': title}, [

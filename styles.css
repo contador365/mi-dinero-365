@@ -190,3 +190,5 @@ dialog::backdrop { background: #102d24a0; }
 .report-totals .metric.report-spending-balance { grid-column: 1 / -1; }
 .report-balance-comparison { display: grid; width: 100%; gap: .65rem; padding: .85rem 0; border-top: 1px solid var(--line); }
 .report-balance-comparison h3 { margin: 0; font-size: 1rem; }
+
+.panel > .metric.balance { width: 100%; }
