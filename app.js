@@ -22,6 +22,8 @@ let codeSent = false;
 let section = 'home';
 let plan = 'budgets';
 let month = localDate().slice(0, 7);
+let reportMode = 'month';
+let reportYear = month.slice(0, 4);
 let client = '';
 let generation = 0;
 let state = null;
@@ -48,6 +50,8 @@ async function exit() {
   email = '';
   codeSent = false;
   month = localDate().slice(0, 7);
+  reportMode = 'month';
+  reportYear = month.slice(0, 4);
   section = 'home';
   plan = 'budgets';
   app.replaceChildren();
@@ -107,7 +111,7 @@ function skeleton(content) {
 function navigate(id) {
   section = id;
   window.scrollTo({top: 0});
-  if (state && !client && id !== 'share') render();
+  if (state && !client && id !== 'share' && !(id === 'home' && reportMode === 'year' && !state.annual)) render();
   else void load();
 }
 
@@ -125,7 +129,8 @@ async function load({silent = false} = {}) {
     drawLoading();
   }
   try {
-    const account = await loadAccount(api, myId, chosen, month, section === 'share');
+    const year = section === 'home' && reportMode === 'year' ? reportYear : null;
+    const account = await loadAccount(api, myId, chosen, month, section === 'share', year);
     if (current !== generation) return;
     if (chosen && !account.client) message('Esta autorización ya no está activa.');
     client = account.client;
@@ -145,12 +150,28 @@ async function load({silent = false} = {}) {
 function render() {
   const view = generation;
   const context = {
-    ...state, api, user, month, plan, client, report, message, load, navigate,
+    ...state, api, user, month, plan, client, reportMode, reportYear, report, message, load, navigate,
     money: moneyFormatter(state.currency),
     isCurrentView: () => generation === view,
     setClient(id) { client = id; section = id ? 'home' : 'share'; return load(); },
     setPlan(id) { plan = id; render(); },
-    setMonth(value) { if (/^\d{4}-\d{2}$/.test(value)) { month = value; void load(); } }
+    setMonth(value) {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value) || value === month) return;
+      month = value;
+      reportYear = month.slice(0, 4);
+      void load();
+    },
+    setReportMode(value) {
+      if (value === reportMode) return;
+      reportMode = value;
+      if (value === 'year' && !state.annual) void load();
+      else render();
+    },
+    setReportYear(value) {
+      if (!/^\d{4}$/.test(value) || Number(value) < 1900 || Number(value) > 9998 || value === reportYear) return;
+      reportYear = value;
+      void load();
+    }
   };
   const selected = sections.find(([id]) => id === section);
   const child = selected[3](context);

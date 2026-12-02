@@ -119,26 +119,114 @@ function movementRow(ctx, item, actions = []) {
     (item.kind === 'income' ? '+' : '−') + ctx.money(item.amount), actions, item.kind === 'income' ? 'positive' : '');
 }
 
-export function dashboard(ctx) {
-  const summary = ctx.summaries[0];
-  const {transactions, debts} = ctx.access;
-  return el('div', {class: 'flow'}, [
-    heading(ctx.client ? 'Resumen compartido' : 'Tu resumen', 'Lo que entró y salió durante el mes.', period(ctx)),
-    ctx.client ? muted('Consulta al titular sobre la moneda de estos importes.') : null,
-    el('div', {class: 'metrics'}, [
-      transactions && debts ? metric(ctx, 'Disponible del mes', summary.cash_balance, 'balance') : null,
-      transactions ? metric(ctx, 'Ingresos', summary.income) : null,
-      transactions ? metric(ctx, 'Gastos registrados', summary.expenses) : null,
-      transactions && summary.credit_expenses > 0 ? metric(ctx, 'Compras a crédito del mes', summary.credit_expenses) : null,
-      transactions ? metric(ctx, 'Ahorros del mes', summary.saving) : null,
-      debts && transactions ? metric(ctx, 'Pagos de deuda sin movimiento vinculado', summary.debt_payments) : null
-    ]),
-    transactions || debts ? section('Movimientos recientes', [
-      list(ctx.transactions.slice(0, 5).map(item => movementRow(ctx, item)), 'Este mes aún no tiene movimientos visibles.'),
-      button('Ver movimientos', () => ctx.navigate('movements'), {class: 'quiet'})
-    ]) : empty('Puedes consultar los módulos autorizados desde Plan.')
+function reportControls(ctx) {
+  const year = input('report-year', ctx.reportYear, {
+    type: 'number', min: 1900, max: 9998, step: 1, inputmode: 'numeric', required: true
+  });
+  function applyYear() {
+    if (year.reportValidity()) ctx.setReportYear(year.value);
+  }
+  year.addEventListener('change', applyYear);
+  year.addEventListener('keydown', event => {
+    if (event.key === 'Enter') applyYear();
+  });
+  return el('div', {class: 'report-controls'}, [
+    el('div', {class: 'subnav', role: 'group', 'aria-label': 'Período del resumen'},
+      [['month', 'Mensual'], ['year', 'Anual']].map(([mode, label]) =>
+        button(label, () => ctx.setReportMode(mode), {'aria-pressed': String(ctx.reportMode === mode)}))),
+    ctx.reportMode === 'year' ? field('Año', year) : period(ctx)
   ]);
 }
+
+function pairChart(ctx, rows, series) {
+  const max = rows.reduce((limit, row) => Math.max(limit, ...series.map(item => row[item.key])), 1);
+  const legend = el('ul', {class: 'report-legend'}, series.map(item => el('li', {}, [
+    el('span', {class: 'report-dot ' + item.style, 'aria-hidden': 'true'}), item.label
+  ])));
+  const chart = el('ul', {class: 'report-chart'}, rows.map(row => el('li', {}, [
+    row.label ? el('strong', {class: 'chart-period'}, row.label) : null,
+    el('div', {class: 'chart-bars'}, series.map(item => el('div', {class: 'chart-line'}, [
+      el('span', {class: 'sr-only'}, item.label + ' '),
+      el('progress', {class: 'report-bar ' + item.style, max, value: row[item.key], 'aria-hidden': 'true'}),
+      el('span', {class: 'chart-amount'}, ctx.money(row[item.key]))
+    ])))
+  ])));
+  return el('figure', {class: 'report-figure'}, [legend, chart]);
+}
+
+const incomeSeries = [
+  {key: 'income', style: 'series-income', label: 'Ingresos'},
+  {key: 'expenses', style: 'series-expense', label: 'Gastos'}
+];
+const budgetSeries = [
+  {key: 'planned', style: 'series-income', label: 'Presupuesto'},
+  {key: 'actual', style: 'series-expense', label: 'Gasto real en categorías presupuestadas'}
+];
+const monthName = new Intl.DateTimeFormat('es', {month: 'short', timeZone: 'UTC'});
+
+function budgetReport(ctx, report, annual) {
+  if (!ctx.access.budgets) return null;
+  const actualVisible = ctx.access.transactions;
+  const amountLabel = value => value === null ? '—' : ctx.money(value);
+  const table = report.rows.length ? el('div', {class: 'report-table-wrap', role: 'region',
+    'aria-label': 'Presupuesto por categoría', tabindex: '0'}, el('table', {class: 'report-table'}, [
+    el('thead', {}, el('tr', {}, ['Categoría', 'Presupuesto', 'Gasto real', 'Saldo por gastar'].map(label =>
+      el('th', {scope: 'col'}, label)))),
+    el('tbody', {}, report.rows.map(row => el('tr', {}, [
+      el('th', {scope: 'row'}, row.name),
+      el('td', {}, row.planned === null ? 'Sin presupuesto' : amountLabel(row.planned)),
+      el('td', {}, amountLabel(row.actual)),
+      el('td', {class: row.remaining < 0 ? 'danger-text' : ''}, amountLabel(row.remaining))
+    ])))
+  ])) : empty('Aún no hay presupuestos ni gastos en este período.');
+  return section('Presupuesto frente al gasto real', [
+    actualVisible && report.hasBudget ? pairChart(ctx, [report], budgetSeries) : null,
+    el('div', {class: 'report-budget-metrics'}, [
+      report.hasBudget ? metric(ctx, 'Presupuesto total', report.planned) : null,
+      report.hasBudget && actualVisible ? metric(ctx, 'Gasto en categorías presupuestadas', report.actual) : null,
+      report.hasBudget && actualVisible ? metric(ctx,
+        report.remaining < 0 ? 'Exceso sobre el presupuesto' : 'Saldo por gastar', Math.abs(report.remaining),
+        report.remaining < 0 ? 'report-over' : 'report-remaining') : null,
+      actualVisible && report.unplanned > 0 ? metric(ctx, 'Gastos en categorías sin presupuesto', report.unplanned) : null
+    ]),
+    annual && report.hasBudget && actualVisible ? muted('Se suman los presupuestos del año y se comparan con todo el gasto anual de esas categorías.') : null,
+    !actualVisible ? muted('Para ver el gasto real se necesita permiso de Movimientos.') : null,
+    table
+  ]);
+}
+
+export function dashboard(ctx) {
+  const annual = ctx.reportMode === 'year';
+  const summary = annual ? ctx.annual.summary : ctx.summaries[0];
+  const comparison = annual ? ctx.annual.budgetReport : ctx.budgetReport;
+  const {transactions, debts} = ctx.access;
+  const flow = annual ? ctx.annual.monthlyFlow.map(row => ({...row,
+    label: monthName.format(new Date(row.month + '-01T00:00:00Z'))})) : [summary];
+  return el('div', {class: 'flow report'}, [
+    heading(ctx.client ? 'Resumen compartido' : 'Tu resumen',
+      annual ? 'Ingresos, gastos y presupuesto de enero a diciembre.' : 'Ingresos, gastos y presupuesto del mes.', reportControls(ctx)),
+    ctx.client ? muted('Consulta al titular sobre la moneda de estos importes.') : null,
+    transactions ? el('div', {class: 'metrics report-totals'}, [
+      debts ? metric(ctx, annual ? 'Disponible del año' : 'Disponible del mes', summary.cash_balance, 'balance') : null,
+      metric(ctx, 'Ingresos', summary.income),
+      metric(ctx, 'Gastos registrados', summary.expenses),
+      summary.credit_expenses > 0 ? metric(ctx, annual ? 'Compras a crédito del año' : 'Compras a crédito del mes', summary.credit_expenses) : null,
+      metric(ctx, annual ? 'Ahorros del año' : 'Ahorros del mes', summary.saving),
+      debts ? metric(ctx, 'Pagos de deuda registrados aparte', summary.debt_payments) : null
+    ]) : null,
+    transactions ? section(annual ? 'Ingresos y gastos por mes' : 'Ingresos y gastos del mes', [
+      flow.some(row => row.income || row.expenses) ? pairChart(ctx, flow, incomeSeries)
+        : empty('Aún no hay ingresos ni gastos en este período.')
+    ]) : null,
+    budgetReport(ctx, comparison, annual),
+    !annual && (transactions || debts) ? section('Movimientos recientes', [
+      list(ctx.transactions.slice(0, 5).map(item => movementRow(ctx, item)), 'Este mes aún no tiene movimientos visibles.'),
+      button('Ver movimientos', () => ctx.navigate('movements'), {class: 'quiet'})
+    ]) : null,
+    !transactions && !ctx.access.budgets ? empty('Puedes consultar los módulos autorizados desde Plan.') : null
+  ]);
+}
+
 
 function dialog(title, contents) {
   const modal = el('dialog', {'aria-label': title}, [
