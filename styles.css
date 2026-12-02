@@ -176,3 +176,13 @@ dialog::backdrop { background: #102d24a0; }
   .report-table th, .report-table td { padding-inline: .24rem; }
 }
 
+
+.metric-note { font-size: .9rem; line-height: 1.4; margin: 0; }
+.metric.balance.report-negative { background: #8e2c35; color: #fff; }
+.metric.balance.report-negative span { color: #ffe9ec; }
+.report-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.report-totals .metric.report-credit { grid-column: 1 / -1; background: #fff1bf; border-color: #e3bd4e; color: #412a0c; }
+.report-credit span { color: #66440b; }
+.cash-breakdown { width: 100%; margin: 0; }
+.cash-breakdown > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5rem, 40%); gap: .8rem; border-top: 1px solid var(--line); padding: .7rem 0; align-items: baseline; }
+.cash-breakdown dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

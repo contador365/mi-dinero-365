@@ -105,8 +105,9 @@ function row(title, detail, value, actions = [], className = '') {
 const list = (items, blank) => items.length ? el('ul', {class: 'rows'}, items) : empty(blank);
 const section = (title, children) => el('section', {class: 'panel'}, [el('h2', {}, title), ...children]);
 
-function metric(ctx, label, value, className = '') {
-  return el('div', {class: 'metric ' + className}, [el('span', {}, label), el('strong', {}, ctx.money(value))]);
+function metric(ctx, label, value, className = '', detail = '') {
+  return el('div', {class: 'metric ' + className}, [el('span', {}, label), el('strong', {}, ctx.money(value)),
+    detail ? el('p', {class: 'metric-note'}, detail) : null]);
 }
 
 function movementRow(ctx, item, actions = []) {
@@ -180,6 +181,7 @@ function budgetReport(ctx, report, annual) {
     ])))
   ])) : empty('Aún no hay presupuestos ni gastos en este período.');
   return section('Presupuesto frente al gasto real', [
+    actualVisible && ctx.access.debts ? muted('Las compras cuentan en su categoría. Los pagos de deuda se reflejan en tu disponible.') : null,
     actualVisible && report.hasBudget ? pairChart(ctx, [report], budgetSeries) : null,
     el('div', {class: 'report-budget-metrics'}, [
       report.hasBudget ? metric(ctx, 'Presupuesto total', report.planned) : null,
@@ -195,6 +197,20 @@ function budgetReport(ctx, report, annual) {
   ]);
 }
 
+function cashBreakdown(ctx, summary) {
+  const lines = [
+    ['Ingresos', summary.income, '+'],
+    ['Gastos pagados con tu dinero', summary.cash_expenses, '−'],
+    ['Pagos de deuda (tarjetas y préstamos)', summary.debt_payments, '−']
+  ];
+  if (summary.saving) lines.push(['Dinero apartado para ahorrar', summary.saving, '−']);
+  return section('Cómo se calcula el disponible', [
+    el('dl', {class: 'cash-breakdown'}, lines.map(([label, value, sign]) => el('div', {}, [
+      el('dt', {}, label), el('dd', {}, (value ? sign + ' ' : '') + ctx.money(value))
+    ])))
+  ]);
+}
+
 export function dashboard(ctx) {
   const annual = ctx.reportMode === 'year';
   const summary = annual ? ctx.annual.summary : ctx.summaries[0];
@@ -207,13 +223,15 @@ export function dashboard(ctx) {
       annual ? 'Ingresos, gastos y presupuesto de enero a diciembre.' : 'Ingresos, gastos y presupuesto del mes.', reportControls(ctx)),
     ctx.client ? muted('Consulta al titular sobre la moneda de estos importes.') : null,
     transactions ? el('div', {class: 'metrics report-totals'}, [
-      debts ? metric(ctx, annual ? 'Disponible del año' : 'Disponible del mes', summary.cash_balance, 'balance') : null,
+      debts ? metric(ctx, annual ? 'Disponible del año' : 'Disponible del mes', summary.cash_balance,
+        summary.cash_balance < 0 ? 'balance report-negative' : 'balance',
+        summary.cash_balance < 0 ? 'Usaste más dinero del que entró.' : 'Lo que queda de tus ingresos de este período.') : null,
       metric(ctx, 'Ingresos', summary.income),
-      metric(ctx, 'Gastos registrados', summary.expenses),
-      summary.credit_expenses > 0 ? metric(ctx, annual ? 'Compras a crédito del año' : 'Compras a crédito del mes', summary.credit_expenses) : null,
-      metric(ctx, annual ? 'Ahorros del año' : 'Ahorros del mes', summary.saving),
-      debts ? metric(ctx, 'Pagos de deuda registrados aparte', summary.debt_payments) : null
+      metric(ctx, annual ? 'Gastos del año' : 'Gastos del mes', summary.expenses),
+      summary.credit_expenses > 0 ? metric(ctx, 'Gastos pagados con deuda', summary.credit_expenses, 'report-credit',
+        'Ten cuidado. Estos gastos ya cuentan en el total y aumentan tu deuda.') : null
     ]) : null,
+    transactions && debts ? cashBreakdown(ctx, summary) : null,
     transactions ? section(annual ? 'Ingresos y gastos por mes' : 'Ingresos y gastos del mes', [
       flow.some(row => row.income || row.expenses) ? pairChart(ctx, flow, incomeSeries)
         : empty('Aún no hay ingresos ni gastos en este período.')

@@ -11,13 +11,30 @@ export const permissions = {
 export const currentGrant = (grant, now = Date.now()) =>
   !grant.revoked_at && (!grant.expires_at || Date.parse(grant.expires_at) > now);
 
-export function summarize(transactions, payments) {
+function linkedPaymentAmounts(links) {
+  const amounts = new Map();
+  for (const link of links) {
+    if (link.movement_type === 'payment') {
+      amounts.set(link.transaction_id, (amounts.get(link.transaction_id) ?? 0) + cents(String(link.amount)));
+    }
+  }
+  return amounts;
+}
+
+function linkedPaymentPortion(movement, amount, linkedPayments) {
+  if (movement.charged_to_debt_id) return 0;
+  return Math.min(amount, linkedPayments.get(movement.id) ?? 0);
+}
+
+export function summarize(transactions, payments, linkedPayments = new Map()) {
   const totals = {income: 0, expenses: 0, credit_expenses: 0, saving: 0, debt_payments: 0};
   const keys = {income: 'income', expense: 'expenses', saving: 'saving'};
   for (const t of transactions) {
     if (!Object.hasOwn(keys, t.transaction_type)) continue;
     const amount = cents(String(t.amount));
-    totals[keys[t.transaction_type]] += amount;
+    const payment = t.transaction_type === 'expense' ? linkedPaymentPortion(t, amount, linkedPayments) : 0;
+    totals[keys[t.transaction_type]] += amount - payment;
+    totals.debt_payments += payment;
     if (t.transaction_type === 'expense' && t.charged_to_debt_id) totals.credit_expenses += amount;
   }
   for (const payment of payments) {
@@ -26,8 +43,10 @@ export function summarize(transactions, payments) {
     }
   }
   const {income, expenses, credit_expenses, saving, debt_payments} = totals;
+  const cashExpenses = expenses - credit_expenses;
   return {income: income / 100, expenses: expenses / 100, credit_expenses: credit_expenses / 100, saving: saving / 100,
-    debt_payments: debt_payments / 100, cash_balance: (income - expenses + credit_expenses - saving - debt_payments) / 100};
+    cash_expenses: cashExpenses / 100, debt_payments: debt_payments / 100,
+    cash_balance: (income - cashExpenses - saving - debt_payments) / 100};
 }
 
 function monthGroups(rows, dateKey) {
@@ -40,19 +59,21 @@ function monthGroups(rows, dateKey) {
   return groups;
 }
 
-export function yearFlow(year, transactions, payments) {
+export function yearFlow(year, transactions, payments, linkedPayments = new Map()) {
   const transactionsByMonth = monthGroups(transactions, 'transaction_date');
   const paymentsByMonth = monthGroups(payments, 'movement_date');
   return Array.from({length: 12}, (_, index) => {
     const month = year + '-' + String(index + 1).padStart(2, '0');
-    return {month, ...summarize(transactionsByMonth.get(month) || [], paymentsByMonth.get(month) || [])};
+    return {month, ...summarize(transactionsByMonth.get(month) || [], paymentsByMonth.get(month) || [], linkedPayments)};
   });
 }
 
-export function budgetComparison(budgets, transactions, canReadActual) {
+const categoryKey = name => name.trim().toLocaleLowerCase('es');
+
+export function budgetComparison(budgets, transactions, canReadActual, linkedPayments = new Map()) {
   const categories = new Map();
   const getCategory = name => {
-    const key = name.trim().toLocaleLowerCase('es');
+    const key = categoryKey(name);
     if (!categories.has(key)) categories.set(key, {name: name.trim(), planned: null, actual: 0});
     return categories.get(key);
   };
@@ -62,7 +83,10 @@ export function budgetComparison(budgets, transactions, canReadActual) {
   }
   if (canReadActual) {
     for (const movement of transactions) {
-      if (movement.transaction_type === 'expense') getCategory(movement.category).actual += cents(String(movement.amount));
+      if (movement.transaction_type !== 'expense') continue;
+      const amount = cents(String(movement.amount));
+      const expense = amount - linkedPaymentPortion(movement, amount, linkedPayments);
+      if (expense) getCategory(movement.category).actual += expense;
     }
   }
 
@@ -84,20 +108,21 @@ export function budgetComparison(budgets, transactions, canReadActual) {
     remaining: canReadActual && hasBudget ? (totals.planned - totals.actual) / 100 : null};
 }
 
-async function loadAnnualReport(api, owned, access, year) {
+async function loadAnnualReport(api, owned, access, year, links) {
   const start = year + '-01-01';
   const end = (Number(year) + 1) + '-01-01';
   const range = column => ({...owned, order: column + '.asc,id.asc',
     and: '(' + column + '.gte.' + start + ',' + column + '.lt.' + end + ')'});
-  const [transactions, payments, budgets] = await Promise.all([
+  const [transactions, payments, budgets, inheritedLinks] = await Promise.all([
     access.transactions ? api.list('transactions', {...range('transaction_date'),
       select: 'id,transaction_date,transaction_type,category,amount,charged_to_debt_id'}) : [],
     access.transactions && access.debts ? api.list('debt_movements', {...range('movement_date'),
       select: 'id,movement_date,movement_type,amount,transaction_id', movement_type: 'eq.payment'}) : [],
-    access.budgets ? api.list('budgets', {...range('budget_month'), select: 'id,category,amount'}) : []
+    access.budgets ? api.list('budgets', {...range('budget_month'), select: 'id,category,amount'}) : [], links
   ]);
-  return {summary: summarize(transactions, payments), monthlyFlow: yearFlow(year, transactions, payments),
-    budgetReport: budgetComparison(budgets.map(row => ({...row, budget_amount: row.amount})), transactions, access.transactions)};
+  const linkedPayments = linkedPaymentAmounts(inheritedLinks);
+  return {summary: summarize(transactions, payments, linkedPayments), monthlyFlow: yearFlow(year, transactions, payments, linkedPayments),
+    budgetReport: budgetComparison(budgets.map(row => ({...row, budget_amount: row.amount})), transactions, access.transactions, linkedPayments)};
 }
 
 export function transactionPayload(values) {
@@ -152,6 +177,10 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
   const last = monthAfter(month);
   const forMonth = column => ({...owned, order: column + '.desc,id.desc',
     and: '(' + column + '.gte.' + first + ',' + column + '.lt.' + last + ')'});
+  const linkedMoves = access.transactions && access.debts ? api.list('debt_movements', {
+    ...owned, select: 'id,transaction_id,managed_purchase,movement_type,amount', transaction_id: 'not.is.null',
+    managed_purchase: 'eq.false', order: 'id.asc'
+  }) : [];
   const [tx, debtMoves, categories, budgets, goals, debts, verses, links, profiles, profileNames, annual] = await Promise.all([
     access.transactions ? api.list('transactions', forMonth('transaction_date')) : [],
     access.debts ? api.list('debt_movements', {...forMonth('movement_date'), movement_type: 'eq.payment'}) : [],
@@ -160,10 +189,10 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
     access.savings ? api.list('savings_goal_progress', {...owned, order: 'name.asc,id.asc'}) : [],
     access.debts ? api.list('debt_progress', {...owned, order: 'name.asc,id.asc'}) : [],
     !client && ownSettings.show_bible_verses ? api.list('bible_verses', {is_active: 'eq.true', order: 'reference.asc,id.asc'}) : [],
-    client ? [] : api.list('debt_movements', {...owned, select: 'id,transaction_id,managed_purchase', transaction_id: 'not.is.null', order: 'id.asc'}),
+    linkedMoves,
     client ? api.list('profiles', {id: 'eq.' + client, select: 'id,full_name'}) : [],
     !client && includeDirectory ? loadProfileDirectory(api, userId, grants, advisorActive) : new Map(),
-    reportYear ? loadAnnualReport(api, owned, access, reportYear) : null
+    reportYear ? loadAnnualReport(api, owned, access, reportYear, linkedMoves) : null
   ]);
   if (client) {
     const active = await api.rpc('has_advisor_access', {p_client_id: client, p_permission: 'profile'});
@@ -172,6 +201,9 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
       Object.values(permissions).every(([flag]) => fresh[0][flag] === grant[flag]);
     if (!active || !same) return loadAccount(api, userId, '', month, includeDirectory, reportYear);
   }
+  const linkedPayments = linkedPaymentAmounts(links);
+  const comparison = budgetComparison(budgets, tx, access.transactions, linkedPayments);
+  const actualByCategory = new Map(comparison.rows.map(row => [categoryKey(row.name), row]));
   const linkIds = new Set(links.filter(row => !row.managed_purchase).map(row => row.transaction_id));
   const entries = tx.map(row => ({...row, occurred_on: row.transaction_date, kind: row.transaction_type,
     linked: linkIds.has(row.id)}));
@@ -182,10 +214,13 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
   return {client, access, grants, advisors, advisorActive, settings: ownSettings,
     profileNames, alias: profiles[0]?.full_name?.trim(), currency: client ? null : ownSettings.currency,
     transactions, categories: categories.map(row => ({...row, kind: row.transaction_type})),
-    budgets: budgets.map(row => ({...row, amount: row.budget_amount, used: row.spent_amount, name: row.category})),
+    budgets: budgets.map(row => {
+      const actual = actualByCategory.get(categoryKey(row.category));
+      return {...row, amount: row.budget_amount, used: actual?.actual, remaining_amount: actual?.remaining, name: row.category};
+    }),
     goals: goals.map(row => ({...row, target: row.target_amount, saved: row.saved_amount, due_on: row.target_date})),
     debts: debts.map(row => ({...row, principal: row.initial_balance, paid: row.total_paid, balance: row.current_balance})),
-    verses, annual, budgetReport: budgetComparison(budgets, tx, access.transactions),
-    summaries: [summarize(tx, debtMoves)]};
+    verses, annual, budgetReport: comparison,
+    summaries: [summarize(tx, debtMoves, linkedPayments)]};
 }
 
