@@ -4,9 +4,12 @@ import {loadAccount} from './data.js';
 import {el, button, authScreen, dashboard, movements} from './screens.js';
 import {planning, journal, sharing} from './planning.js';
 
+import {createGuide} from './guide.js';
+
 const api = createApi();
 const app = document.querySelector('#app');
 const logout = document.querySelector('#logout');
+const guideButton = document.querySelector('#guide');
 const notice = document.querySelector('#notice');
 const sections = [
   ['home', 'Resumen', '▦', dashboard],
@@ -29,6 +32,23 @@ let generation = 0;
 let state = null;
 let timer;
 let installPrompt;
+let offerGuide = false;
+const guide = createGuide({
+  goTo(step) {
+    if (step.plan) plan = step.plan;
+    if (step.target === 'opening') reportMode = 'month';
+    navigate(step.section, {fromGuide: true});
+  },
+  focusButton() { guideButton.focus(); }
+});
+guideButton.addEventListener('click', () => {
+  if (user && !client) guide.start(user.id);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && guide.active() && !document.querySelector('dialog[open]')) {
+    guide.stop({focus: true});
+  }
+});
 window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   installPrompt = event;
@@ -43,6 +63,8 @@ function message(text) {
 }
 
 async function exit() {
+  guide.stop();
+  offerGuide = false;
   generation++;
   state = null;
   user = undefined;
@@ -73,6 +95,7 @@ function report(error) {
 
 function renderAuth() {
   logout.hidden = true;
+  guideButton.hidden = true;
   app.className = 'auth-layout';
   app.replaceChildren(authScreen({
     email, codeSent, report,
@@ -86,6 +109,7 @@ function renderAuth() {
     },
     async verify(token) {
       user = await api.verify(email, token);
+      offerGuide = true;
       message('');
       await load();
     },
@@ -100,6 +124,7 @@ function renderAuth() {
 
 function skeleton(content) {
   logout.hidden = false;
+  guideButton.hidden = Boolean(client);
   app.className = 'app-layout';
   const nav = el('nav', {class: 'navigation', 'aria-label': 'Secciones'}, sections.map(([id, name, icon]) =>
     button([el('span', {'aria-hidden': 'true'}, icon), name], () => navigate(id), {
@@ -108,7 +133,8 @@ function skeleton(content) {
   app.replaceChildren(nav, content);
 }
 
-function navigate(id) {
+function navigate(id, {fromGuide = false} = {}) {
+  if (!fromGuide && !guide.matches(id, plan)) guide.stop();
   section = id;
   window.scrollTo({top: 0});
   if (state && !client && !['home', 'share'].includes(id)) render();
@@ -148,13 +174,17 @@ async function load({silent = false} = {}) {
 }
 
 function render() {
+  if (offerGuide) {
+    offerGuide = false;
+    if (section === 'home' && !client) guide.start(user.id, true);
+  }
   const view = generation;
   const context = {
     ...state, api, user, month, plan, client, reportMode, reportYear, report, message, load, navigate,
     money: moneyFormatter(state.currency),
     isCurrentView: () => generation === view,
-    setClient(id) { client = id; section = id ? 'home' : 'share'; return load(); },
-    setPlan(id) { plan = id; render(); },
+    setClient(id) { guide.stop(); client = id; section = id ? 'home' : 'share'; return load(); },
+    setPlan(id) { if (!guide.matches(section, id)) guide.stop(); plan = id; render(); },
     setMonth(value) {
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value) || value === month) return;
       month = value;
@@ -182,6 +212,7 @@ function render() {
     ]) : null,
     child
   ]));
+  if (!client) guide.render(app.querySelector('.content'), section, plan);
 }
 
 window.addEventListener('pagehide', () => {

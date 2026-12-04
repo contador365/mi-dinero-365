@@ -28,7 +28,7 @@ function budgets(ctx) {
       incomePlan ? el('strong', {}, ctx.money(incomePlan.amount))
         : empty('Todavía no has anotado cuánto esperas recibir este mes.'),
       !ctx.client ? el('div', {class: 'actions'}, [
-        button(incomePlan ? 'Editar ingreso previsto' : 'Agregar ingreso previsto', () => incomePlanEdit(ctx), {class: 'primary'}),
+        button(incomePlan ? 'Editar ingreso previsto' : 'Agregar ingreso previsto', () => incomePlanEdit(ctx), {class: 'primary', 'data-guide': 'income-plan'}),
         incomePlan ? deleteAction(ctx, 'monthly_income_plans', incomePlan) : null
       ]) : null
     ]),
@@ -58,7 +58,7 @@ function goals(ctx) {
   return section('Metas de ahorro', [
     muted(ctx.client ? 'El progreso incluye los aportes visibles para tu cuenta.'
       : 'Vincula un movimiento de ahorro a la meta para sumar un aporte.'),
-    ctx.client ? null : button('Nueva meta', () => goalEdit(ctx), {class: 'primary'}),
+    ctx.client ? null : button('Nueva meta', () => goalEdit(ctx), {class: 'primary', 'data-guide': 'new-goal'}),
     list(ctx.goals.map(item => {
       const progress = Math.min(100, Math.max(0, Math.floor(Number(item.progress_percentage))));
       return row([
@@ -87,7 +87,7 @@ const debtEdit = (ctx, item = {}) => edit(ctx, item.id ? 'Editar deuda' : 'Nueva
 function debts(ctx) {
   return section('Deudas', [
     muted('Registra una compra para aumentar el saldo de la deuda o un pago para reducirlo.'),
-    ctx.client ? null : button('Nueva deuda', () => debtEdit(ctx), {class: 'primary'}),
+    ctx.client ? null : button('Nueva deuda', () => debtEdit(ctx), {class: 'primary', 'data-guide': 'new-debt'}),
     list(ctx.debts.map(item => {
       const credit = Number(item.balance) < 0;
       const detail = 'Saldo inicial ' + ctx.money(item.principal) + ' · pagado ' + ctx.money(item.paid);
@@ -225,7 +225,7 @@ export function sharing(ctx) {
   ].join(' · ');
   return el('div', {class: 'flow'}, [
     heading('Acceso CPA', 'Administra quién puede consultar tu información.',
-      button('Autorizar CPA', () => grantAccess(ctx), {class: 'primary', disabled: !hasAdvisors})),
+      button('Autorizar CPA', () => grantAccess(ctx), {class: 'primary', disabled: !hasAdvisors, 'data-guide': 'advisor'})),
     hasAdvisors ? null : empty('Aún no hay otro asesor activo en el directorio.'),
     section('Mi nombre para el CPA', [
       myName ? el('strong', {}, myName) : muted('Agrega tu nombre para que el asesor pueda reconocer tu cuenta.'),

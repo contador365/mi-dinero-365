@@ -207,3 +207,17 @@ dialog::backdrop { background: #102d24a0; }
 @media (max-width: 430px) {
   .spending-tile .spending-badge { flex-direction: column; align-items: flex-start; gap: .25rem; font-size: .78rem; }
 }
+
+.top-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .25rem; }
+.top-actions .quiet { padding-inline: .55rem; }
+.guide-panel { display: grid; width: 100%; gap: .6rem; margin: 0 0 .7rem; padding: clamp(.75rem, 3vw, 1.2rem); border: 1px solid #95b9a2; border-left: .28rem solid #227358; border-radius: .95rem; background: #edf7ef; color: #153c2d; scroll-margin-top: .8rem; }
+.guide-panel h2, .guide-panel p { margin: 0; }
+.guide-panel p { line-height: 1.45; }
+.guide-heading, .guide-navigation, .guide-actions { display: flex; align-items: center; gap: .38rem; flex-wrap: wrap; }
+.guide-heading, .guide-actions { justify-content: space-between; }
+.guide-progress { font-weight: 700; font-size: .82rem; color: #285e49; }
+.guide-highlight { outline: .17rem solid #287a59; outline-offset: .22rem; }
+@media (max-width: 365px) {
+  .top-actions { gap: 0; }
+  .top-actions .quiet { padding-inline: .34rem; font-size: .82rem; }
+}

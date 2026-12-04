@@ -121,7 +121,7 @@ function spendingBadge(type) {
 }
 
 function spendingOverview(ctx) {
-  return section('Gastos del mes por clasificación', [
+  const panel = section('Gastos del mes por clasificación', [
     el('div', {class: 'spending-overview'}, ctx.spendingTypesSummary.map(item =>
       el('article', {class: 'spending-tile spending-' + item.key}, [
         spendingBadge(item.key),
@@ -129,6 +129,8 @@ function spendingOverview(ctx) {
         el('span', {class: 'spending-percent'}, spendingShare.format(item.share) + ' del total')
       ])))
   ]);
+  panel.dataset.guide = 'spending';
+  return panel;
 }
 
 function movementRow(ctx, item, actions = []) {
@@ -156,7 +158,7 @@ function reportControls(ctx) {
   year.addEventListener('keydown', event => {
     if (event.key === 'Enter') applyYear();
   });
-  return el('div', {class: 'report-controls'}, [
+  return el('div', {class: 'report-controls', 'data-guide': 'report-period'}, [
     el('div', {class: 'subnav', role: 'group', 'aria-label': 'Período del resumen'},
       [['month', 'Mensual'], ['year', 'Anual']].map(([mode, label]) =>
         button(label, () => ctx.setReportMode(mode), {'aria-pressed': String(ctx.reportMode === mode)}))),
@@ -278,7 +280,7 @@ function cashReport(ctx, annual) {
   ];
   return section('Flujo de efectivo', [
     !ctx.client ? button(opening ? 'Editar saldo inicial' : 'Configurar saldo inicial',
-      () => editCashOpening(ctx, opening), {class: 'quiet'}) : null,
+      () => editCashOpening(ctx, opening), {class: 'quiet', 'data-guide': 'opening'}) : null,
     !opening ? muted('Indica cuánto dinero tenías al iniciar un mes. Desde ahí, el saldo final pasa al período siguiente automáticamente.') : null,
     opening && !start ? empty('Tu saldo inicial empieza el ' + dateLabel(opening.start_month) + '.') : null,
     opening && start && annual && !start.endsWith('-01')
@@ -496,7 +498,7 @@ function movementActions(ctx, item) {
 }
 
 export function movements(ctx) {
-  const add = ctx.client ? null : button('Nuevo movimiento', () => editMovement(ctx), {class: 'primary'});
+  const add = ctx.client ? null : button('Nuevo movimiento', () => editMovement(ctx), {class: 'primary', 'data-guide': 'new-movement'});
   return el('div', {class: 'flow'}, [
     heading('Movimientos', 'Ingresos, gastos, ahorros y pagos de deuda.', add),
     el('div', {class: 'toolbar'}, [period(ctx)]),
