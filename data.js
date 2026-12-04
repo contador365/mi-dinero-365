@@ -83,7 +83,8 @@ export function carryCash(opening, periods, priorNet = 0) {
   const adjustment = covered.reduce((sum, period) => sum + toCents(period.account_adjustment), 0);
   if (adjustment) movement.account_adjustment = adjustment / 100;
   const initial = anchor && covered.length ? toCents(opening.amount) + toCents(priorNet) : null;
-  return {opening, movement, start: covered[0]?.month,
+  const start = covered[0]?.month;
+  return {opening, movement, start, carried: Boolean(anchor && start && start > anchor),
     initial: initial === null ? null : initial / 100,
     ending: initial === null ? null : (initial + toCents(movement.cash_balance)) / 100};
 }

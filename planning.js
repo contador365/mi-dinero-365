@@ -4,7 +4,7 @@ import {openReflections} from './reflections.js';
 import {accountKinds, globalName} from './accounts.js';
 import {categoryIcon, categoryIconOptions} from './category-icons.js';
 import {el, button, field, input, amount, select, empty, muted, heading, form, period, row, list,
-  section, dialog, edit, deleteAction, editMovement, editPayment, editTransfer, categoryLabel} from './screens.js';
+  section, dialog, edit, deleteAction, editMovement, editPayment, editTransfer, editCashOpening, categoryLabel} from './screens.js';
 
 function budgetEdit(ctx, item = {}) {
   const names = [...new Set(ctx.categories.filter(c => c.kind === 'expense' && c.is_active).map(c => c.name))];
@@ -127,6 +127,38 @@ function accountEdit(ctx, account = {}) {
   ], 'money_accounts', account.id, data => ({...data, name: data.name.trim()}));
 }
 
+function changeAccountArchive(ctx, account) {
+  const archived = !account.archived;
+  const action = archived ? 'Archivar cuenta' : 'Reactivar cuenta';
+  dialog(action, close => form([
+    muted(archived ? 'La cuenta dejará de aparecer al registrar transacciones nuevas. Su historial y balance se conservarán.'
+      : 'Podrás volver a seleccionar esta cuenta al registrar transacciones.')
+  ], action, async () => {
+    await ctx.api.save('money_accounts', {archived}, account.id);
+    close();
+    ctx.message(archived ? 'Cuenta archivada.' : 'Cuenta reactivada.');
+    await ctx.load();
+  }, ctx.report));
+}
+
+function deleteAccount(ctx, account) {
+  dialog('¿Eliminar cuenta?', close => form([
+    muted('Se perderán el nombre y la configuración de «' + account.name + '». Esta acción es permanente. Si la cuenta tiene transacciones o transferencias, puedes archivarla para conservar su información.')
+  ], 'Eliminar cuenta', async () => {
+    try {
+      await ctx.api.remove('money_accounts', account.id);
+    } catch (error) {
+      if (error.code !== '23503') throw error;
+      throw new Error(account.archived
+        ? 'Esta cuenta está archivada. Su historial sigue disponible en Ver transacciones.'
+        : 'Esta cuenta tiene historial y no se puede eliminar. Toca Archivar cuenta para conservarlo.');
+    }
+    close();
+    ctx.message('Cuenta eliminada.');
+    await ctx.load();
+  }, ctx.report));
+}
+
 function accounts(ctx) {
   const active = ctx.settings.detailed_accounts;
   const toggle = button(active ? 'Usar modo sencillo' : 'Activar cuentas detalladas', async event => {
@@ -142,20 +174,38 @@ function accounts(ctx) {
     }
   }, {class: 'primary'});
   const balance = account => ctx.money((ctx.accountBalances?.get(account) ?? 0) / 100);
+  const current = ctx.moneyAccounts.filter(account => !account.archived);
+  const archived = ctx.moneyAccounts.filter(account => account.archived);
+  function accountRow(account) {
+    return row(account.name, accountKinds[account.kind] + (account.archived ? ' · Archivada' : ''), balance(account.id), [
+      button('Ver transacciones', () => ctx.openAccount(account.id), {class: 'quiet'}),
+      !account.archived ? button('Editar nombre', () => accountEdit(ctx, account), {class: 'quiet'}) : null,
+      !account.archived && ctx.cashOpening ? button('Asignar balance inicial', () => editTransfer(ctx, {}, account), {class: 'quiet'}) : null,
+      button(account.archived ? 'Reactivar cuenta' : 'Archivar cuenta', () => changeAccountArchive(ctx, account), {class: 'quiet'}),
+      button('Eliminar cuenta', () => deleteAccount(ctx, account), {class: 'quiet danger'})
+    ]);
+  }
   return section('Cuentas detalladas', [
-    muted(active ? 'Cada cuenta nueva empieza en cero. Para repartir el dinero que ya tienes, registra una transferencia desde Dinero disponible (global).'
+    muted(active ? 'Primero configura el balance inicial global. Luego crea tus cuentas y usa Asignar balance inicial para repartir entre ellas el dinero que ya anotaste.'
       : 'En el modo sencillo, registra tus transacciones con un solo balance de dinero disponible. Activa esta función cuando quieras llevar cuentas separadas.'),
-    toggle,
-    active ? el('div', {class: 'actions'}, [
+    el('div', {class: 'actions'}, [
+      toggle,
+      button(ctx.cashOpening ? 'Editar balance inicial' : 'Configurar balance inicial',
+        () => editCashOpening(ctx), {class: 'quiet'}),
+      active ? button('Guía de cuentas', ctx.openGuide, {class: 'quiet'}) : null
+    ]),
+    active ? el('div', {class: 'actions', 'data-guide': 'account-setup'}, [
       button('Nueva cuenta', () => accountEdit(ctx), {class: 'quiet'}),
-      ctx.moneyAccounts.length ? button('Transferir', () => editTransfer(ctx), {class: 'quiet'}) : null
+      current.length ? button('Transferir', () => editTransfer(ctx), {class: 'quiet'}) : null
     ]) : null,
     active ? el('ul', {class: 'rows'}, [
       row(globalName, ctx.cashOpening ? 'Balance al día de hoy' : 'Cambio neto · Balance inicial pendiente', balance(null),
         [button('Ver transacciones', () => ctx.openAccount('global'), {class: 'quiet'})]),
-      ...ctx.moneyAccounts.map(account => row(account.name, accountKinds[account.kind], balance(account.id),
-        [button('Ver transacciones', () => ctx.openAccount(account.id), {class: 'quiet'}),
-          button('Editar nombre', () => accountEdit(ctx, account), {class: 'quiet'})]))
+      ...current.map(accountRow)
+    ]) : null,
+    active && archived.length ? el('div', {}, [
+      el('h3', {}, 'Cuentas archivadas'),
+      el('ul', {class: 'rows'}, archived.map(accountRow))
     ]) : null,
     active ? muted('La cuenta de ahorros dice dónde está el dinero. La meta dice para qué lo guardas.') : null,
     active && ctx.debts.length ? muted('Puedes filtrar tus tarjetas y préstamos desde Transacciones. Sus balances están en Deudas.') : null

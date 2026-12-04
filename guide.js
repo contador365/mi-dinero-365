@@ -1,8 +1,8 @@
 import {el, button} from './screens.js';
 
-const steps = [
+const simpleSteps = [
   {section: 'home', target: 'opening', title: 'Configura tu balance inicial',
-    text: 'Elige el mes desde el que quieres empezar y el dinero que tenías al comenzar. El balance final pasará al mes siguiente.'},
+    text: 'En Resumen → Flujo de efectivo, toca Configurar balance inicial. Elige el primer mes y entra el dinero que tenías al comenzar. En los meses siguientes verás el Balance del mes anterior.'},
   {section: 'movements', target: 'new-movement', title: 'Registra tus transacciones',
     text: 'Toca Nueva transacción para anotar un ingreso, gasto o ahorro. Clasifica los gastos como Necesidad, Deseo o Impulso. Si pagaste con tarjeta, elige la deuda en Forma de pago.'},
   {section: 'movements', target: 'spending', title: 'Mira en qué se van tus gastos',
@@ -12,18 +12,30 @@ const steps = [
   {section: 'plan', plan: 'debts', target: 'new-debt', title: 'Lleva el balance de tus deudas',
     text: 'Crea tu tarjeta, hipoteca o préstamo con lo que ya debes. Registrar compra aumenta la deuda y Registrar pago registra un pago.'},
   {section: 'plan', plan: 'savings', target: 'new-goal', title: 'Crea una meta de ahorro',
-    text: 'Ponle un nombre y un cantidad que quieres ahorrar. Usa Registrar aporte o vincula una transacción de ahorro para ver cuánto has avanzado.'},
+    text: 'Ponle un nombre y una cantidad que quieres ahorrar. Usa Registrar aporte o vincula una transacción de ahorro para ver cuánto has avanzado.'},
   {section: 'share', target: 'advisor', title: 'Comparte con tu asesor si lo necesitas',
     text: 'En CPA puedes elegir un asesor activo y decidir qué podrá consultar. Desde la misma pantalla puedes revocar el acceso.'},
   {section: 'home', target: 'report-period', title: 'Revisa cómo vas',
     text: 'Cambia entre Mensual y Anual para ver tus ingresos, gastos, flujo y presupuesto. Puedes volver a este recorrido desde Guía.'}
 ];
 
-const preferenceKey = id => 'mi-dinero-365:guia:v1:' + id;
+const detailedSteps = [
+  {...simpleSteps[0], text: 'Entra una sola vez el total que ya tenías, incluyendo el dinero que vas a repartir entre tus cuentas. Los próximos meses mostrarán el Balance del mes anterior. También puedes configurarlo desde Plan → Cuentas.'},
+  {section: 'plan', plan: 'accounts', target: 'account-setup', title: 'Crea tus cuentas y reparte el balance',
+    text: 'Toca Nueva cuenta. Luego usa Asignar balance inicial junto a la cuenta que creaste. El dinero sale de la cuenta global y pasa a la cuenta elegida mediante una transferencia.'},
+  {section: 'movements', target: 'movement-account', title: 'Busca transacciones por cuenta',
+    text: 'Cuando registres una transacción, escoge la cuenta de origen o destino. Usa el filtro Cuenta para consultar lo que pasó en una cuenta específica.'},
+  {section: 'plan', plan: 'accounts', target: 'account-setup', title: 'Administra las cuentas que ya no usas',
+    text: 'Archiva una cuenta para quitarla de las opciones de registro y conservar su historial. Si la cuenta nunca se usó, puedes eliminarla luego de confirmar.'},
+  ...simpleSteps.slice(1)
+];
+
+const preferenceKey = (id, detailed) => 'mi-dinero-365:guia:v1:' + id + (detailed ? ':cuentas' : '');
 
 export function createGuide({goTo, focusButton}) {
   let index = -1;
   let owner = '';
+  let steps = simpleSteps;
   let announce = false;
   let panel;
   let highlight;
@@ -35,14 +47,14 @@ export function createGuide({goTo, focusButton}) {
     highlight = undefined;
   }
 
-  function isDismissed(id) {
-    try { return Boolean(localStorage.getItem(preferenceKey(id))); }
+  function isDismissed(key) {
+    try { return Boolean(localStorage.getItem(key)); }
     catch { return false; }
   }
 
   function stop({remember = false, focus = false} = {}) {
     if (remember && owner) {
-      try { localStorage.setItem(preferenceKey(owner), 'hidden'); }
+      try { localStorage.setItem(owner, 'hidden'); }
       catch { /* The guide still closes for this session. */ }
     }
     index = -1;
@@ -58,9 +70,11 @@ export function createGuide({goTo, focusButton}) {
     goTo(steps[index]);
   }
 
-  function start(id, auto = false) {
-    if (auto && isDismissed(id)) return;
-    owner = id;
+  function start(id, {auto = false, detailed = false} = {}) {
+    const key = preferenceKey(id, detailed);
+    if (auto && isDismissed(key)) return;
+    steps = detailed ? detailedSteps : simpleSteps;
+    owner = key;
     index = 0;
     announce = true;
     if (!auto) goTo(steps[index]);

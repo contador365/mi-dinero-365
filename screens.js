@@ -1,6 +1,6 @@
 import {cents, kinds, spendingTypes, localDate, dateLabel, numberLocales} from './finance.js';
 import {summarizeSpendingTypes, transactionPayload} from './data.js';
-import {accountChoices, accountName, filterByAccount, globalName} from './accounts.js';
+import {accountChoices, accountLabel, accountName, filterByAccount, globalName} from './accounts.js';
 import {categoryIcon} from './category-icons.js';
 
 export function el(tag, attrs = {}, children = []) {
@@ -268,8 +268,11 @@ function budgetReport(ctx, report, summary, annual, usesPlannedIncome) {
   ]);
 }
 
-function editCashOpening(ctx, opening) {
+function editCashOpening(ctx, opening = ctx.cashOpening) {
   edit(ctx, opening ? 'Editar balance inicial' : 'Configurar balance inicial', [
+    muted(ctx.settings.detailed_accounts
+      ? 'Entra la cantidad que ya tenías al empezar, incluyendo lo que repartirás entre tus cuentas. Después, asigna ese dinero desde la cuenta global en Plan → Cuentas.'
+      : 'Entra el dinero que tenías el primer día del mes que escojas. El balance final de cada mes pasa automáticamente al próximo.'),
     field('Mes en que empieza tu balance', input('start_month',
       opening?.start_month.slice(0, 7) || (ctx.reportMode === 'year' ? ctx.reportYear + '-01' : ctx.month),
       {type: 'month', min: '1900-01', max: '9998-12', required: true})),
@@ -286,10 +289,10 @@ function editCashOpening(ctx, opening) {
 function cashReport(ctx, annual) {
   const report = ctx.cash;
   if (!report) return null;
-  const {opening, movement, initial, ending, start} = report;
+  const {opening, movement, initial, ending, start, carried} = report;
   const canShow = !opening || start;
   const lines = [
-    ['Balance inicial', initial, ''],
+    [carried ? 'Balance del ' + (annual ? 'año' : 'mes') + ' anterior' : 'Balance inicial', initial, ''],
     ['Ingresos', movement.income, '+'],
     ['Gastos', movement.expenses, '−'],
     ['Pagos de hipoteca, tarjetas y otras deudas', movement.debt_payments, '−'],
@@ -311,6 +314,7 @@ function cashReport(ctx, annual) {
       ]))) : null,
     canShow ? metric(ctx, ending === null ? (annual ? 'Movimiento neto del año' : 'Movimiento neto del mes') : 'Balance final disponible',
       ending ?? movement.cash_balance, (ending ?? movement.cash_balance) < 0 ? 'balance report-negative' : 'balance') : null,
+    ending !== null ? muted('Este balance final será el balance inicial del próximo ' + (annual ? 'año.' : 'mes.')) : null,
     canShow ? muted('Una compra con tarjeta ya está en Gastos. Aquí se suma de vuelta porque el dinero sale cuando pagas la deuda.') : null
   ]);
 }
@@ -402,10 +406,11 @@ function editMovement(ctx, item = {}, {goal: defaultGoal, debt: defaultDebt} = {
       .map(d => [d.id, d.name]);
     const debtField = select('charged_to_debt_id', [['', 'Dinero disponible'], ...debtChoices], chosenDebt);
     const accountField = field(kind.value === 'income' ? 'Cuenta que recibe el dinero' : 'Cuenta de donde sale el dinero',
-      select('account_id', accountChoices(ctx), item.account_id || ''));
+      select('account_id', accountChoices(ctx, item.account_id), item.account_id || ''));
     accountField.hidden = kind.value === 'expense' && Boolean(chosenDebt);
     debtField.addEventListener('change', () => { accountField.hidden = Boolean(debtField.value); });
-    const savingAccounts = ctx.moneyAccounts.filter(account => account.kind === 'savings');
+    const savingAccounts = ctx.moneyAccounts.filter(account => account.kind === 'savings'
+      && (!account.archived || account.id === item.savings_account_id));
     related.replaceChildren(
       field('Categoría', select('category', [['', 'Seleccionar'], ...choices.map(name => [name, categoryIcon(name, kind.value, ctx.categories) + ' ' + name])], item.category, true)),
       ...(kind.value === 'expense' ? [field('¿Qué tipo de gasto fue?', select('spending_type',
@@ -415,7 +420,7 @@ function editMovement(ctx, item = {}, {goal: defaultGoal, debt: defaultDebt} = {
       ...(ctx.settings.detailed_accounts ? [accountField] : []),
       ...(ctx.settings.detailed_accounts && kind.value === 'saving' && savingAccounts.length ? [
         field('Cuenta de ahorros que recibe el dinero', select('savings_account_id',
-          [['', 'Sin cuenta de destino'], ...savingAccounts.map(account => [account.id, account.name])], item.savings_account_id || ''))
+          [['', 'Sin cuenta de destino'], ...savingAccounts.map(account => [account.id, accountLabel(account)])], item.savings_account_id || ''))
       ] : []),
       ...(kind.value === 'saving' ? [field('Meta de ahorro', select('savings_goal_id', [['', 'Sin meta'],
         ...ctx.goals.filter(goal => goal.status === 'active' || goal.id === chosenGoal).map(goal => [goal.id, goal.name])],
@@ -453,21 +458,26 @@ function editPayment(ctx, item = {}, defaultDebt) {
     field('Fecha', input('movement_date', item.movement_date || monthDate(ctx), {type: 'date', required: true})),
     field('Cantidad pagada', amount('amount', item.amount)),
     ctx.settings.detailed_accounts ? field('Cuenta de donde sale el pago',
-      select('account_id', accountChoices(ctx), item.account_id || '')) : null,
+      select('account_id', accountChoices(ctx, item.account_id), item.account_id || '')) : null,
     field('Concepto', input('notes', item.notes || '', {maxlength: 160}))
   ], 'debt_movements', item.id, data => ({...data, account_id: (ctx.settings.detailed_accounts ? data.account_id : item.account_id) || null,
     movement_type: 'payment', notes: data.notes.trim() || null}));
 }
 
-function editTransfer(ctx, item = {}) {
-  const choices = accountChoices(ctx);
-  edit(ctx, item.id ? 'Editar transferencia' : 'Transferir entre cuentas', [
-    field('Cuenta de origen', select('source_account_id', choices, item.source_account_id || '')),
-    field('Cuenta de destino', select('destination_account_id', choices, item.id ? item.destination_account_id || '' : ctx.moneyAccounts[0]?.id || '')),
-    field('Fecha', input('transfer_date', item.transfer_date || monthDate(ctx), {type: 'date', required: true})),
+function editTransfer(ctx, item = {}, initialAccount = null) {
+  const sourceChoices = accountChoices(ctx, item.source_account_id);
+  const destinationChoices = accountChoices(ctx, item.destination_account_id);
+  edit(ctx, initialAccount ? 'Asignar balance inicial' : item.id ? 'Editar transferencia' : 'Transferir entre cuentas', [
+    initialAccount ? muted('Transfiere una parte del balance global a ' + initialAccount.name + '. Se registrará como una transferencia.') : null,
+    initialAccount ? null : field('Cuenta de origen', select('source_account_id', sourceChoices, item.source_account_id || '')),
+    initialAccount ? null : field('Cuenta de destino', select('destination_account_id', destinationChoices,
+      item.id ? item.destination_account_id || '' : destinationChoices[1]?.[0] || '')),
+    field('Fecha', input('transfer_date', item.transfer_date || (initialAccount ? ctx.cashOpening.start_month : monthDate(ctx)),
+      {type: 'date', min: initialAccount ? ctx.cashOpening.start_month : undefined, required: true})),
     field('Cantidad', amount('amount', item.amount)),
-    field('Nota', input('description', item.description || '', {maxlength: 160}))
+    field('Nota', input('description', item.description || (initialAccount ? 'Asignación de balance inicial' : ''), {maxlength: 160}))
   ], 'account_transfers', item.id, data => {
+    if (initialAccount) return {...data, source_account_id: null, destination_account_id: initialAccount.id, description: data.description.trim()};
     if (data.source_account_id === data.destination_account_id) {
       throw new Error('Escoge dos cuentas distintas.');
     }
@@ -588,12 +598,13 @@ export function movements(ctx) {
   const accountOptions = [
     ['all', 'Todas las cuentas'], ['global', globalName], ['available', 'Dinero disponible (todas)'],
     ...(ctx.moneyAccounts.some(a => a.kind === 'savings') ? [['savings', 'Todas las cuentas de ahorros']] : []),
-    ...ctx.moneyAccounts.map(account => [account.id, account.name]),
+    ...ctx.moneyAccounts.map(account => [account.id, accountLabel(account)]),
     ...ctx.debts.map(debt => ['debt:' + debt.id, 'Tarjeta o deuda · ' + debt.name])
   ];
   const accountPicker = select('movement_account', accountOptions, accountFilter);
   accountPicker.id = 'movement-account';
   accountPicker.setAttribute('aria-label', 'Cuenta');
+  accountPicker.dataset.guide = 'movement-account';
   accountPicker.addEventListener('change', () => ctx.setMovementAccount(accountPicker.value));
   const periodLabel = ctx.movementYear ? 'Año ' + ctx.movementYear : '';
   return el('div', {class: 'flow'}, [
@@ -603,7 +614,7 @@ export function movements(ctx) {
       ctx.movementYear ? el('strong', {}, periodLabel) : period(ctx),
       ctx.movementYear ? button('Ver por mes', ctx.viewTransactionsByMonth, {class: 'quiet'}) : null,
       filterAccounts ? field('Cuenta', accountPicker) : null,
-      !ctx.client && !ctx.movementYear && ctx.settings.detailed_accounts && ctx.moneyAccounts.length
+      !ctx.client && !ctx.movementYear && ctx.settings.detailed_accounts && ctx.moneyAccounts.some(account => !account.archived)
         ? button('Transferir', () => editTransfer(ctx), {class: 'quiet'}) : null
     ]),
     ctx.access.transactions ? el('div', {class: 'subnav movement-filters', role: 'group', 'aria-label': 'Filtrar transacciones'},
@@ -621,4 +632,4 @@ export function movements(ctx) {
 
 
 export {field, input, amount, select, empty, muted, heading, form, period, row, list, section, dialog, edit, deleteAction,
-  editMovement, editPayment, editTransfer, categoryLabel};
+  editMovement, editPayment, editTransfer, editCashOpening, categoryLabel};

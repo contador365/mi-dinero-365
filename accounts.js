@@ -7,8 +7,14 @@ export function accountName(accounts, id) {
   return accounts.find(account => account.id === id)?.name || globalName;
 }
 
-export function accountChoices(ctx) {
-  return [['', globalName], ...ctx.moneyAccounts.map(account => [account.id, account.name])];
+export function accountLabel(account) {
+  return account.name + (account.archived ? ' (archivada)' : '');
+}
+
+export function accountChoices(ctx, selected = '') {
+  return [['', globalName], ...ctx.moneyAccounts
+    .filter(account => !account.archived || account.id === selected)
+    .map(account => [account.id, accountLabel(account)])];
 }
 
 export function filterByAccount(item, filter, accounts) {

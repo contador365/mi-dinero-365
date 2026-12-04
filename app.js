@@ -47,9 +47,10 @@ const guide = createGuide({
   },
   focusButton() { guideButton.focus(); }
 });
-guideButton.addEventListener('click', () => {
-  if (user && !client) guide.start(user.id);
-});
+function openGuide() {
+  if (user && state && !client) guide.start(user.id, {detailed: state.settings.detailed_accounts});
+}
+guideButton.addEventListener('click', openGuide);
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && guide.active() && !document.querySelector('dialog[open]')) {
     guide.stop({focus: true});
@@ -198,12 +199,13 @@ function render() {
   if (section === 'journal') journalDay = localDate();
   if (offerGuide) {
     offerGuide = false;
-    if (section === 'home' && !client) guide.start(user.id, true);
+    if (section === 'home' && !client) guide.start(user.id, {auto: true, detailed: state.settings.detailed_accounts});
   }
   const view = generation;
   const context = {
     ...state, api, user, month, plan, client, reportMode, reportYear, report, message, load, navigate,
     movementYear, movementFilter, movementFromSummary, movementAccount,
+    openGuide,
     openTransactions(filter) {
       movementYear = reportMode === 'year' ? reportYear : null;
       movementFilter = filter;
