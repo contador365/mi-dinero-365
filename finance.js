@@ -1,13 +1,16 @@
 export const kinds = {income: 'Ingreso', expense: 'Gasto', saving: 'Ahorro', debt_payment: 'Pago de deuda'};
 export const spendingTypes = {need: 'Necesidad', want: 'Deseo', impulse: 'Impulso'};
 
+export const numberLocales = ['es-PR', 'en-US'];
+
 export function moneyFormatter(currency) {
+  const decimals = {minimumFractionDigits: 2, maximumFractionDigits: 2};
   let formatter;
   try {
-    formatter = currency ? new Intl.NumberFormat('es', {style: 'currency', currency, currencyDisplay: 'code'})
-      : new Intl.NumberFormat('es', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    formatter = new Intl.NumberFormat(numberLocales,
+      currency ? {style: 'currency', currency, currencyDisplay: 'code', ...decimals} : decimals);
   } catch {
-    formatter = new Intl.NumberFormat('es', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    formatter = new Intl.NumberFormat(numberLocales, decimals);
   }
   return amount => formatter.format(Number(amount ?? 0));
 }

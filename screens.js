@@ -1,4 +1,4 @@
-import {cents, kinds, spendingTypes, localDate, dateLabel} from './finance.js';
+import {cents, kinds, spendingTypes, localDate, dateLabel, numberLocales} from './finance.js';
 import {transactionPayload} from './data.js';
 
 export function el(tag, attrs = {}, children = []) {
@@ -19,7 +19,7 @@ export function button(text, action, attrs = {}) {
 const field = (label, input) => el('label', {class: 'field'}, [el('span', {}, label), input]);
 const input = (name, value = '', attrs = {}) => el('input', {name, value, ...attrs});
 const amount = (name, value, minimum = '0.01') => input(name, value, {
-  type: 'number', min: minimum, max: '9999999999.99', step: '0.01', inputmode: 'decimal', required: true
+  type: 'number', min: minimum, max: '9999999999.99', step: '0.01', inputmode: 'decimal', placeholder: '0.00', required: true
 });
 const option = (value, label, selected) => el('option', {value, selected: value === selected}, label);
 const select = (name, items, selected, required = false) =>
@@ -111,7 +111,7 @@ function metric(ctx, label, value, className = '', detail = '') {
 }
 
 const spendingIcons = {need: '✓', want: '★', impulse: '!'};
-const spendingShare = new Intl.NumberFormat('es', {style: 'percent', maximumFractionDigits: 1});
+const spendingShare = new Intl.NumberFormat(numberLocales, {style: 'percent', maximumFractionDigits: 1});
 
 function spendingBadge(type) {
   return el('span', {class: 'spending-badge spending-' + type}, [
@@ -256,7 +256,7 @@ function editCashOpening(ctx, opening) {
       opening?.start_month.slice(0, 7) || (ctx.reportMode === 'year' ? ctx.reportYear + '-01' : ctx.month),
       {type: 'month', min: '1900-01', max: '9998-12', required: true})),
     field('Dinero disponible al comenzar ese mes', input('amount', opening?.amount, {
-      type: 'number', min: '-9999999999.99', max: '9999999999.99', step: '0.01', inputmode: 'decimal', required: true
+      type: 'number', min: '-9999999999.99', max: '9999999999.99', step: '0.01', inputmode: 'decimal', placeholder: '0.00', required: true
     }))
   ], 'cash_openings', opening?.id, values => {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(values.start_month)) throw new Error('Selecciona un mes válido.');
