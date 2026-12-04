@@ -14,21 +14,21 @@ function budgetEdit(ctx, item = {}) {
 
 function incomePlanEdit(ctx) {
   const plan = ctx.incomePlan;
-  edit(ctx, plan ? 'Editar ingreso previsto' : 'Agregar ingreso previsto', [
-    field('Importe que esperas recibir', amount('amount', plan?.amount, '0'))
+  edit(ctx, plan ? 'Editar ingreso estimado' : 'Agregar ingreso estimado', [
+    field('Cantidad que esperas recibir', amount('amount', plan?.amount, '0'))
   ], 'monthly_income_plans', plan?.id, data => ({amount: data.amount, budget_month: ctx.month + '-01'}),
-  'Ingreso previsto guardado.');
+  'Ingreso estimado guardado.');
 }
 
 function budgets(ctx) {
   const incomePlan = ctx.incomePlan;
   return el('div', {class: 'flow'}, [
     el('div', {class: 'toolbar'}, [period(ctx)]),
-    section('Ingreso previsto del mes', [
+    section('Ingreso estimado del mes', [
       incomePlan ? el('strong', {}, ctx.money(incomePlan.amount))
         : empty('Todavía no has anotado cuánto esperas recibir este mes.'),
       !ctx.client ? el('div', {class: 'actions'}, [
-        button(incomePlan ? 'Editar ingreso previsto' : 'Agregar ingreso previsto', () => incomePlanEdit(ctx), {class: 'primary', 'data-guide': 'income-plan'}),
+        button(incomePlan ? 'Editar ingreso estimado' : 'Agregar ingreso estimado', () => incomePlanEdit(ctx), {class: 'primary', 'data-guide': 'income-plan'}),
         incomePlan ? deleteAction(ctx, 'monthly_income_plans', incomePlan) : null
       ]) : null
     ]),
@@ -36,7 +36,7 @@ function budgets(ctx) {
       ctx.client ? null : button('Nuevo presupuesto', () => budgetEdit(ctx), {
         class: 'primary', disabled: !ctx.categories.some(c => c.kind === 'expense' && c.is_active)
       }),
-      !ctx.access.transactions ? muted('Para calcular el gasto se necesita acceso a los movimientos.') : null,
+      !ctx.access.transactions ? muted('Para calcular el gasto se necesita acceso a los transacciones.') : null,
       list(ctx.budgets.map(item => row(item.name,
         ctx.access.transactions ? ctx.money(item.used) + ' usados de ' + ctx.money(item.amount) : 'Límite del mes',
         ctx.money(ctx.access.transactions ? item.remaining_amount : item.amount), ctx.client ? [] : [
@@ -49,7 +49,7 @@ function budgets(ctx) {
 
 const goalEdit = (ctx, item = {}) => edit(ctx, item.id ? 'Editar meta' : 'Nueva meta', [
   field('Nombre', input('name', item.name, {required: true, maxlength: 100})),
-  field('Importe objetivo', amount('target_amount', item.target)),
+  field('Cantidad que quieres ahorrar', amount('target_amount', item.target)),
   field('Ahorro inicial', amount('initial_amount', item.initial_amount ?? '0', '0')),
   field('Fecha objetivo', input('target_date', item.target_date || '', {type: 'date'}))
 ], 'savings_goals', item.id, data => ({...data, name: data.name.trim(), target_date: data.target_date || null}));
@@ -57,7 +57,7 @@ const goalEdit = (ctx, item = {}) => edit(ctx, item.id ? 'Editar meta' : 'Nueva 
 function goals(ctx) {
   return section('Metas de ahorro', [
     muted(ctx.client ? 'El progreso incluye los aportes visibles para tu cuenta.'
-      : 'Vincula un movimiento de ahorro a la meta para sumar un aporte.'),
+      : 'Vincula una transacción de ahorro a la meta para sumar un aporte.'),
     ctx.client ? null : button('Nueva meta', () => goalEdit(ctx), {class: 'primary', 'data-guide': 'new-goal'}),
     list(ctx.goals.map(item => {
       const progress = Math.min(100, Math.max(0, Math.floor(Number(item.progress_percentage))));
@@ -75,22 +75,22 @@ function goals(ctx) {
 }
 
 const debtTypes = Object.entries({credit_card: 'Tarjeta de crédito', personal_loan: 'Préstamo personal',
-  auto_loan: 'Préstamo vehicular', mortgage: 'Hipoteca', student_loan: 'Préstamo estudiantil',
+  auto_loan: 'Préstamo de auto', mortgage: 'Hipoteca', student_loan: 'Préstamo estudiantil',
   medical: 'Deuda médica', other: 'Otra'});
 
 const debtEdit = (ctx, item = {}) => edit(ctx, item.id ? 'Editar deuda' : 'Nueva deuda', [
   field('Nombre', input('name', item.name, {required: true, maxlength: 100})),
   field('Tipo de deuda', select('debt_type', debtTypes, item.debt_type || 'other', true)),
-  field('Saldo inicial', amount('initial_balance', item.initial_balance, '0'))
+  field('Balance inicial', amount('initial_balance', item.initial_balance, '0'))
 ], 'debts', item.id, data => ({...data, name: data.name.trim()}));
 
 function debts(ctx) {
   return section('Deudas', [
-    muted('Registra una compra para aumentar el saldo de la deuda o un pago para reducirlo.'),
+    muted('Registra una compra para aumentar el balance de la deuda o un pago para reducirlo.'),
     ctx.client ? null : button('Nueva deuda', () => debtEdit(ctx), {class: 'primary', 'data-guide': 'new-debt'}),
     list(ctx.debts.map(item => {
       const credit = Number(item.balance) < 0;
-      const detail = 'Saldo inicial ' + ctx.money(item.principal) + ' · pagado ' + ctx.money(item.paid);
+      const detail = 'Balance inicial ' + ctx.money(item.principal) + ' · pagado ' + ctx.money(item.paid);
       return row(item.name, detail, (credit ? 'A favor ' : 'Pendiente ') + ctx.money(Math.abs(item.balance)), ctx.client ? [] : [
         item.status === 'active' ? button('Registrar compra', () => editMovement(ctx, {}, {debt: item.id}), {class: 'quiet'}) : null,
         button('Registrar pago', () => editPayment(ctx, {}, item.id), {class: 'quiet'}),
@@ -107,7 +107,7 @@ const categoryEdit = (ctx, item = {}) => edit(ctx, item.id ? 'Editar categoría'
 
 function categories(ctx) {
   return section('Categorías', [
-    muted('Los movimientos y presupuestos guardan el nombre original de la categoría.'),
+    muted('Los transacciones y presupuestos guardan el nombre original de la categoría.'),
     button('Nueva categoría', () => categoryEdit(ctx), {class: 'primary'}),
     list(ctx.categories.map(item => row(item.name, [kinds[item.kind], item.user_id ? 'Personal' : 'Predeterminada',
       item.is_active ? null : 'Inactiva'].filter(Boolean).join(' · '), null, item.user_id ? [
@@ -169,7 +169,7 @@ function grantAccess(ctx) {
     const flags = Object.fromEntries(Object.values(permissions).map(([flag]) => [flag, data[flag] === 'yes']));
     if (!Object.values(flags).some(Boolean)) throw new Error('Selecciona al menos un permiso.');
     if (flags.can_view_receipts && !flags.can_view_transactions) {
-      throw new Error('Selecciona también Movimientos para que el CPA pueda abrir los recibos desde la app.');
+      throw new Error('Selecciona también Transacciones para que el CPA pueda abrir los recibos desde la app.');
     }
     const expiry = data.expires ? new Date(data.expires + 'T23:59:59') : null;
     if (expiry && expiry.getTime() <= Date.now()) throw new Error('Selecciona una fecha de vencimiento futura.');

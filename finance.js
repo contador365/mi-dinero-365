@@ -25,7 +25,7 @@ export function monthAfter(month) {
   return localDate(date);
 }
 export function cents(value) {
-  if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(value)) throw new Error('Ingresa un importe válido con hasta dos decimales.');
+  if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(value)) throw new Error('Ingresa una cantidad válida con hasta dos decimales.');
   const [whole, decimal = ''] = value.split('.');
   return Number(whole) * 100 + Number(decimal.padEnd(2, '0'));
 }

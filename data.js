@@ -1,7 +1,7 @@
 import {cents, monthAfter, spendingTypes} from './finance.js';
 
 export const permissions = {
-  transactions: ['can_view_transactions', 'Movimientos'],
+  transactions: ['can_view_transactions', 'Transacciones'],
   budgets: ['can_view_budgets', 'Presupuestos'],
   savings: ['can_view_savings', 'Metas de ahorro'],
   debts: ['can_view_debts', 'Deudas'],
@@ -197,7 +197,7 @@ async function loadAnnualReport(api, owned, access, year, links) {
 export function transactionPayload(values) {
   const {kind, amount, description, occurred_on, category, spending_type, savings_goal_id, charged_to_debt_id} = values;
   if (!['income', 'expense', 'saving'].includes(kind) || cents(amount) <= 0 || !category || !occurred_on) {
-    throw new Error('Selecciona el tipo, la fecha, la categoría y un importe válido.');
+    throw new Error('Selecciona el tipo, la fecha, la categoría y una cantidad válida.');
   }
   if (kind === 'expense' && !['need', 'want', 'impulse'].includes(spending_type)) {
     throw new Error('Clasifica el gasto como necesidad, deseo o impulso.');

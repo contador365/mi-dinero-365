@@ -13,7 +13,7 @@ const guideButton = document.querySelector('#guide');
 const notice = document.querySelector('#notice');
 const sections = [
   ['home', 'Resumen', '▦', dashboard],
-  ['movements', 'Movimientos', '⇄', movements],
+  ['movements', 'Transacciones', '⇄', movements],
   ['plan', 'Plan', '◫', planning],
   ['journal', 'Reflexiones', '✧', journal],
   ['share', 'CPA', '◎', sharing]

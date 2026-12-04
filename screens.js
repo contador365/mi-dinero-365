@@ -68,7 +68,7 @@ export function authScreen({email, codeSent, send, verify, change, report, insta
       el('img', {src: './icons/icon-192.png', width: '68', height: '68', alt: ''}),
       el('h1', {}, ['Administra con ', el('em', {}, 'propósito.')]),
       el('p', {}, 'Tus ingresos, gastos y metas, en un solo lugar.'),
-      el('ul', {class: 'hero-list'}, ['Organiza tus movimientos', 'Planifica tus próximos pasos', 'Reflexiona sobre tus decisiones'].map(
+      el('ul', {class: 'hero-list'}, ['Organiza tus transacciones', 'Planifica tus próximos pasos', 'Reflexiona sobre tus decisiones'].map(
         label => el('li', {}, [el('span', {'aria-hidden': 'true'}, '✓'), label])))
     ]),
     el('section', {class: 'welcome-auth'}, [
@@ -195,14 +195,14 @@ const monthName = new Intl.DateTimeFormat('es', {month: 'short', timeZone: 'UTC'
 function incomePlanReport(ctx, report, annual) {
   if (!ctx.access.budgets) return null;
   const withinPlan = annual && report.months < 12;
-  return section(annual ? 'Ingresos previstos y recibidos del año' : 'Ingresos previstos y recibidos del mes', [
+  return section(annual ? 'Ingresos estimados y recibidos del año' : 'Ingresos estimados y recibidos del mes', [
     report.months ? el('div', {class: 'report-budget-metrics'}, [
-      metric(ctx, 'Ingreso previsto', report.expected),
+      metric(ctx, 'Ingreso estimado', report.expected),
       report.actual !== null ? metric(ctx, 'Ingreso recibido', report.actual) : null,
       report.variance !== null ? metric(ctx, 'Diferencia', report.variance, report.variance < 0 ? 'report-over' : 'report-remaining') : null
-    ]) : empty(annual ? 'Aún no hay ingresos previstos para este año.' : 'Aún no hay un ingreso previsto para este mes.'),
-    report.months && withinPlan ? muted('Comparación de los ' + report.months + ' de 12 meses con ingreso previsto.') : null,
-    report.months && !ctx.access.transactions ? muted('Para ver los ingresos recibidos se necesita permiso de Movimientos.') : null
+    ]) : empty(annual ? 'Aún no hay ingresos estimados para este año.' : 'Aún no hay un ingreso estimado para este mes.'),
+    report.months && withinPlan ? muted('Comparación de los ' + report.months + ' de 12 meses con ingreso estimado.') : null,
+    report.months && !ctx.access.transactions ? muted('Para ver los ingresos recibidos se necesita permiso de Transacciones.') : null
   ]);
 }
 
@@ -212,7 +212,7 @@ function budgetReport(ctx, report, summary, annual, usesPlannedIncome) {
   const amountLabel = value => value === null ? '—' : ctx.money(value);
   const table = report.rows.length ? el('div', {class: 'report-table-wrap', role: 'region',
     'aria-label': 'Presupuesto por categoría', tabindex: '0'}, el('table', {class: 'report-table'}, [
-    el('thead', {}, el('tr', {}, ['Categoría', 'Presupuesto', 'Gasto real', 'Saldo por gastar'].map(label =>
+    el('thead', {}, el('tr', {}, ['Categoría', 'Presupuesto', 'Gasto real', 'Te queda por gastar'].map(label =>
       el('th', {scope: 'col'}, label)))),
     el('tbody', {}, report.rows.map(row => el('tr', {}, [
       el('th', {scope: 'row'}, row.name),
@@ -228,14 +228,14 @@ function budgetReport(ctx, report, summary, annual, usesPlannedIncome) {
       report.hasBudget ? metric(ctx, 'Presupuesto total', report.planned) : null,
       report.hasBudget && actualVisible ? metric(ctx, 'Gasto real total', report.actual) : null,
       report.hasBudget && actualVisible ? metric(ctx,
-        report.remaining < 0 ? 'Exceso sobre el presupuesto' : 'Saldo por gastar', Math.abs(report.remaining),
+        report.remaining < 0 ? 'Exceso sobre el presupuesto' : 'Te queda por gastar', Math.abs(report.remaining),
         report.remaining < 0 ? 'report-over' : 'report-remaining') : null,
       actualVisible && report.unplanned > 0 ? metric(ctx, 'Gastos en categorías sin presupuesto', report.unplanned) : null
     ]),
     report.hasBudget && actualVisible ? el('div', {class: 'report-balance-comparison'}, [
       el('h3', {}, 'Balance con presupuesto y balance real'),
       muted(usesPlannedIncome
-        ? 'El balance con presupuesto resta los gastos previstos del ingreso previsto. El balance real usa lo que ingresó y lo que gastaste.'
+        ? 'El balance con presupuesto resta los gastos estimados del ingreso estimado. El balance real usa lo que ingresó y lo que gastaste.'
         : 'Ambos usan tus ingresos reales del período. El primero resta el presupuesto de gastos y el segundo resta todos los gastos reales.'),
       el('div', {class: 'report-budget-metrics'}, [
         metric(ctx, 'Balance con presupuesto', report.plannedBalance,
@@ -245,14 +245,14 @@ function budgetReport(ctx, report, summary, annual, usesPlannedIncome) {
     ]) : null,
     annual && report.hasBudget && actualVisible ? muted('El presupuesto anual suma los presupuestos mensuales. El gasto real incluye todas las categorías.') : null,
     !report.hasBudget && actualVisible ? muted('Agrega un presupuesto de gastos en Plan para comparar tu balance.') : null,
-    !actualVisible ? muted('Para ver el gasto real se necesita permiso de Movimientos.') : null,
+    !actualVisible ? muted('Para ver el gasto real se necesita permiso de Transacciones.') : null,
     table
   ]);
 }
 
 function editCashOpening(ctx, opening) {
-  edit(ctx, opening ? 'Editar saldo inicial' : 'Configurar saldo inicial', [
-    field('Mes desde el que quieres llevar el saldo', input('start_month',
+  edit(ctx, opening ? 'Editar balance inicial' : 'Configurar balance inicial', [
+    field('Mes en que empieza tu balance', input('start_month',
       opening?.start_month.slice(0, 7) || (ctx.reportMode === 'year' ? ctx.reportYear + '-01' : ctx.month),
       {type: 'month', min: '1900-01', max: '9998-12', required: true})),
     field('Dinero disponible al comenzar ese mes', input('amount', opening?.amount, {
@@ -262,7 +262,7 @@ function editCashOpening(ctx, opening) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(values.start_month)) throw new Error('Selecciona un mes válido.');
     cents(values.amount.replace(/^-/, ''));
     return {start_month: values.start_month + '-01', amount: values.amount};
-  }, 'Saldo inicial guardado.');
+  }, 'Balance inicial guardado.');
 }
 
 function cashReport(ctx, annual) {
@@ -271,25 +271,25 @@ function cashReport(ctx, annual) {
   const {opening, movement, initial, ending, start} = report;
   const canShow = !opening || start;
   const lines = [
-    ['Saldo inicial', initial, ''],
+    ['Balance inicial', initial, ''],
     ['Ingresos', movement.income, '+'],
     ['Gastos', movement.expenses, '−'],
-    ['Abonos a hipotecas, tarjetas y otras deudas', movement.debt_payments, '−'],
+    ['Pagos de hipoteca, tarjetas y otras deudas', movement.debt_payments, '−'],
     ['Gastos cargados a deuda', movement.credit_expenses, '+'],
     ['Dinero apartado para ahorrar', movement.saving, '−']
   ];
   return section('Flujo de efectivo', [
-    !ctx.client ? button(opening ? 'Editar saldo inicial' : 'Configurar saldo inicial',
+    !ctx.client ? button(opening ? 'Editar balance inicial' : 'Configurar balance inicial',
       () => editCashOpening(ctx, opening), {class: 'quiet', 'data-guide': 'opening'}) : null,
-    !opening ? muted('Indica cuánto dinero tenías al iniciar un mes. Desde ahí, el saldo final pasa al período siguiente automáticamente.') : null,
-    opening && !start ? empty('Tu saldo inicial empieza el ' + dateLabel(opening.start_month) + '.') : null,
+    !opening ? muted('Indica cuánto dinero tenías al iniciar un mes. Desde ahí, el balance final pasa al período siguiente automáticamente.') : null,
+    opening && !start ? empty('Tu balance inicial empieza el ' + dateLabel(opening.start_month) + '.') : null,
     opening && start && annual && !start.endsWith('-01')
       ? muted('Este año muestra el flujo desde el ' + dateLabel(opening.start_month) + '.') : null,
     canShow ? el('dl', {class: 'cash-breakdown'}, lines.filter(([, value]) => value !== null)
       .map(([label, value, sign]) => el('div', {}, [
         el('dt', {}, label), el('dd', {}, (value && sign ? sign + ' ' : '') + ctx.money(value))
       ]))) : null,
-    canShow ? metric(ctx, ending === null ? (annual ? 'Movimiento neto del año' : 'Movimiento neto del mes') : 'Saldo final disponible',
+    canShow ? metric(ctx, ending === null ? (annual ? 'Movimiento neto del año' : 'Movimiento neto del mes') : 'Balance final disponible',
       ending ?? movement.cash_balance, (ending ?? movement.cash_balance) < 0 ? 'balance report-negative' : 'balance') : null,
     canShow ? muted('Una compra con tarjeta ya está en Gastos. Aquí se suma de vuelta porque el dinero sale cuando pagas la deuda.') : null
   ]);
@@ -306,7 +306,7 @@ export function dashboard(ctx) {
     label: monthName.format(new Date(row.month + '-01T00:00:00Z'))})) : [summary];
   return el('div', {class: 'flow report'}, [
     heading(ctx.client ? 'Resumen compartido' : 'Tu resumen', null, reportControls(ctx)),
-    ctx.client ? muted('Consulta al titular sobre la moneda de estos importes.') : null,
+    ctx.client ? muted('Consulta al titular sobre la moneda de estos cantidades.') : null,
     transactions ? section(annual ? 'Ingresos y gastos por mes' : 'Ingresos y gastos del mes', [
       el('div', {class: 'report-budget-metrics report-totals'}, [
         metric(ctx, 'Ingresos', summary.income),
@@ -386,11 +386,11 @@ function editMovement(ctx, item = {}, {goal: defaultGoal, debt: defaultDebt} = {
   }
   kind.addEventListener('change', renderRelated);
   renderRelated();
-  edit(ctx, item.id ? 'Editar movimiento' : defaultDebt ? 'Registrar compra a crédito' : 'Nuevo movimiento', [
+  edit(ctx, item.id ? 'Editar transacción' : defaultDebt ? 'Registrar compra a crédito' : 'Nueva transacción', [
     field('Tipo', kind),
     field('Fecha', input('occurred_on', item.occurred_on || monthDate(ctx), {type: 'date', required: true})),
     field('Concepto', input('description', item.description || '', {maxlength: 160})),
-    field('Importe', amount('amount', item.amount)), related
+    field('Cantidad', amount('amount', item.amount)), related
   ], 'transactions', item.id, transactionPayload);
 }
 
@@ -404,7 +404,7 @@ function editPayment(ctx, item = {}, defaultDebt) {
     field('Deuda', select('debt_id', [['', 'Seleccionar'], ...ctx.debts.map(debt => [debt.id, debt.name])],
       item.debt_id || defaultDebt, true)),
     field('Fecha', input('movement_date', item.movement_date || monthDate(ctx), {type: 'date', required: true})),
-    field('Importe pagado', amount('amount', item.amount)),
+    field('Cantidad pagada', amount('amount', item.amount)),
     field('Concepto', input('notes', item.notes || '', {maxlength: 160}))
   ], 'debt_movements', item.id, data => ({...data, movement_type: 'payment', notes: data.notes.trim() || null}));
 }
@@ -473,7 +473,7 @@ async function openReceipts(ctx, item) {
               ctx.message('Recibo quitado.');
             }, ctx.report));
           }, {class: 'quiet danger'})
-        ].filter(Boolean))), 'Este movimiento aún no tiene recibos.'),
+        ].filter(Boolean))), 'Esta transacción todavía no tiene recibos.'),
         ctx.client ? null : upload
       ]);
     });
@@ -498,13 +498,13 @@ function movementActions(ctx, item) {
 }
 
 export function movements(ctx) {
-  const add = ctx.client ? null : button('Nuevo movimiento', () => editMovement(ctx), {class: 'primary', 'data-guide': 'new-movement'});
+  const add = ctx.client ? null : button('Nueva transacción', () => editMovement(ctx), {class: 'primary', 'data-guide': 'new-movement'});
   return el('div', {class: 'flow'}, [
-    heading('Movimientos', 'Ingresos, gastos, ahorros y pagos de deuda.', add),
+    heading('Transacciones', 'Ingresos, gastos, ahorros y pagos de deuda.', add),
     el('div', {class: 'toolbar'}, [period(ctx)]),
     ctx.access.transactions ? spendingOverview(ctx) : null,
     section('Actividad del mes', [list(ctx.transactions.map(item => movementRow(ctx, item, movementActions(ctx, item))),
-      'Este mes aún no tiene movimientos visibles.')])
+      'Todavía no hay transacciones visibles este mes.')])
   ]);
 }
 
