@@ -121,7 +121,7 @@ function spendingBadge(type) {
 }
 
 function spendingOverview(ctx) {
-  const panel = section('Gastos del mes por clasificación', [
+  const panel = section(ctx.movementYear ? 'Gastos del año por clasificación' : 'Gastos del mes por clasificación', [
     el('div', {class: 'spending-overview'}, ctx.spendingTypesSummary.map(item =>
       el('article', {class: 'spending-tile spending-' + item.key}, [
         spendingBadge(item.key),
@@ -133,7 +133,7 @@ function spendingOverview(ctx) {
   return panel;
 }
 
-function movementRow(ctx, item, actions = []) {
+function movementRow(ctx, item, actions = [], displayedAmount = item.amount) {
   const debt = ctx.debts.find(d => d.id === item.debt_id)?.name;
   const chargedDebt = item.charged_to_debt_id && ctx.debts.find(d => d.id === item.charged_to_debt_id)?.name;
   const chargeLabel = item.charged_to_debt_id ? (chargedDebt ? 'Cargado a ' + chargedDebt : 'Compra a crédito') : null;
@@ -144,7 +144,7 @@ function movementRow(ctx, item, actions = []) {
     el('span', {}, title), spendingBadge(item.spendingClass)
   ]) : title;
   return row(labeledTitle, detail,
-    (item.kind === 'income' ? '+' : '−') + ctx.money(item.amount), actions, item.kind === 'income' ? 'positive' : '');
+    (item.kind === 'income' ? '+' : '−') + ctx.money(displayedAmount), actions, item.kind === 'income' ? 'positive' : '');
 }
 
 function reportControls(ctx) {
@@ -295,6 +295,13 @@ function cashReport(ctx, annual) {
   ]);
 }
 
+function transactionMetric(ctx, kind, label, amount) {
+  return button([el('span', {}, label), el('strong', {}, ctx.money(amount)),
+    el('span', {class: 'transaction-metric-link'}, 'Ver transacciones')],
+  () => ctx.openTransactions(kind), {class: 'metric transaction-metric',
+    'aria-label': 'Ver ' + label.toLowerCase() + ' por ' + ctx.money(amount)});
+}
+
 export function dashboard(ctx) {
   const annual = ctx.reportMode === 'year';
   const summary = annual ? ctx.annual.summary : ctx.summaries[0];
@@ -309,8 +316,8 @@ export function dashboard(ctx) {
     ctx.client ? muted('Consulta al titular sobre la moneda de estos cantidades.') : null,
     transactions ? section(annual ? 'Ingresos y gastos por mes' : 'Ingresos y gastos del mes', [
       el('div', {class: 'report-budget-metrics report-totals'}, [
-        metric(ctx, 'Ingresos', summary.income),
-        metric(ctx, 'Gastos', summary.expenses),
+        transactionMetric(ctx, 'income', 'Ingresos', summary.income),
+        transactionMetric(ctx, 'expense', 'Gastos', summary.expenses),
         metric(ctx, 'Balance de ingresos y gastos', summary.spending_balance,
           summary.spending_balance < 0 ? 'report-spending-balance report-over' : 'report-spending-balance',
           'Ingresos menos gastos.'),
@@ -497,16 +504,37 @@ function movementActions(ctx, item) {
   return actions;
 }
 
+const movementFilters = [['all', 'Todas'], ['income', 'Ingresos'], ['expense', 'Gastos']];
+
 export function movements(ctx) {
-  const add = ctx.client ? null : button('Nueva transacción', () => editMovement(ctx), {class: 'primary', 'data-guide': 'new-movement'});
+  const filter = ctx.access.transactions ? ctx.movementFilter : 'all';
+  const isExpense = filter === 'expense';
+  const summary = ctx.summaries[0];
+  const add = ctx.client || ctx.movementYear ? null
+    : button('Nueva transacción', () => editMovement(ctx), {class: 'primary', 'data-guide': 'new-movement'});
+  const entries = ctx.transactions.filter(item => filter === 'all'
+    || (item.kind === filter && (!isExpense || item.expenseAmount > 0)));
+  const periodLabel = ctx.movementYear ? 'Año ' + ctx.movementYear : '';
   return el('div', {class: 'flow'}, [
     heading('Transacciones', 'Ingresos, gastos, ahorros y pagos de deuda.', add),
-    el('div', {class: 'toolbar'}, [period(ctx)]),
-    ctx.access.transactions ? spendingOverview(ctx) : null,
-    section('Actividad del mes', [list(ctx.transactions.map(item => movementRow(ctx, item, movementActions(ctx, item))),
-      'Todavía no hay transacciones visibles este mes.')])
+    el('div', {class: 'toolbar'}, [
+      ctx.movementFromSummary ? button('Volver al Resumen', () => ctx.navigate('home'), {class: 'quiet'}) : null,
+      ctx.movementYear ? el('strong', {}, periodLabel) : period(ctx),
+      ctx.movementYear ? button('Ver por mes', ctx.viewTransactionsByMonth, {class: 'quiet'}) : null
+    ]),
+    ctx.access.transactions ? el('div', {class: 'subnav movement-filters', role: 'group', 'aria-label': 'Filtrar transacciones'},
+      movementFilters.map(([key, label]) => button(label, () => ctx.setMovementFilter(key), {'aria-pressed': String(key === filter)}))) : null,
+    filter !== 'all' ? metric(ctx, isExpense ? 'Total de gastos' : 'Total de ingresos',
+      isExpense ? summary.expenses : summary.income) : null,
+    ctx.access.transactions && filter !== 'income' ? spendingOverview(ctx) : null,
+    section(ctx.movementYear ? 'Actividad del año' : 'Actividad del mes', [
+      list(entries.map(item => movementRow(ctx, item, movementActions(ctx, item), isExpense ? item.expenseAmount : item.amount)),
+        filter === 'all' ? 'Todavía no hay transacciones visibles en este período.'
+          : isExpense ? 'Todavía no hay gastos en este período.' : 'Todavía no hay ingresos en este período.')
+    ])
   ]);
 }
+
 
 export {field, input, amount, select, empty, muted, heading, form, period, row, list, section, dialog, edit, deleteAction,
   editMovement, editPayment};

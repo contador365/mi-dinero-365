@@ -27,6 +27,10 @@ let plan = 'budgets';
 let month = localDate().slice(0, 7);
 let reportMode = 'month';
 let reportYear = month.slice(0, 4);
+let movementYear = null;
+let movementFilter = 'all';
+let movementFromSummary = false;
+let focusMovementHeading = false;
 let client = '';
 let generation = 0;
 let state = null;
@@ -74,6 +78,10 @@ async function exit() {
   month = localDate().slice(0, 7);
   reportMode = 'month';
   reportYear = month.slice(0, 4);
+  movementYear = null;
+  movementFilter = 'all';
+  movementFromSummary = false;
+  focusMovementHeading = false;
   section = 'home';
   plan = 'budgets';
   app.replaceChildren();
@@ -133,11 +141,17 @@ function skeleton(content) {
   app.replaceChildren(nav, content);
 }
 
-function navigate(id, {fromGuide = false} = {}) {
+function navigate(id, {fromGuide = false, fromSummary = false} = {}) {
+  if (id === 'movements' && !fromSummary && (section !== 'movements' || fromGuide)) {
+    movementYear = null;
+    movementFilter = 'all';
+    movementFromSummary = false;
+  }
   if (!fromGuide && !guide.matches(id, plan)) guide.stop();
   section = id;
   window.scrollTo({top: 0});
-  if (state && !client && !['home', 'share'].includes(id)) render();
+  if (state && !client && !['home', 'share'].includes(id)
+      && (state.detailYear === (id === 'movements' ? movementYear : null))) render();
   else void load();
 }
 
@@ -156,7 +170,8 @@ async function load({silent = false} = {}) {
   }
   try {
     const year = section === 'home' && reportMode === 'year' ? reportYear : null;
-    const account = await loadAccount(api, myId, chosen, month, section === 'share', year, section === 'home');
+    const detailYear = section === 'movements' ? movementYear : null;
+    const account = await loadAccount(api, myId, chosen, month, section === 'share', year, section === 'home', detailYear);
     if (current !== generation) return;
     if (chosen && !account.client) message('Esta autorización ya no está activa.');
     client = account.client;
@@ -181,6 +196,26 @@ function render() {
   const view = generation;
   const context = {
     ...state, api, user, month, plan, client, reportMode, reportYear, report, message, load, navigate,
+    movementYear, movementFilter, movementFromSummary,
+    openTransactions(filter) {
+      movementYear = reportMode === 'year' ? reportYear : null;
+      movementFilter = filter;
+      movementFromSummary = true;
+      focusMovementHeading = true;
+      navigate('movements', {fromSummary: true});
+    },
+    setMovementFilter(value) {
+      movementFilter = value;
+      render();
+      app.querySelector('[aria-label="Filtrar transacciones"] [aria-pressed="true"]')?.focus({preventScroll: true});
+    },
+    viewTransactionsByMonth() {
+      if (!movementYear) return;
+      if (month.slice(0, 4) !== movementYear) month = movementYear + '-01';
+      movementYear = null;
+      focusMovementHeading = true;
+      void load();
+    },
     money: moneyFormatter(state.currency),
     isCurrentView: () => generation === view,
     setClient(id) { guide.stop(); client = id; section = id ? 'home' : 'share'; return load(); },
@@ -213,6 +248,14 @@ function render() {
     child
   ]));
   if (!client) guide.render(app.querySelector('.content'), section, plan);
+  if (section === 'movements' && focusMovementHeading) {
+    focusMovementHeading = false;
+    const heading = app.querySelector('.page-heading h1');
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({preventScroll: true});
+    }
+  }
 }
 
 window.addEventListener('pagehide', () => {

@@ -229,7 +229,7 @@ async function loadProfileDirectory(api, userId, grants, advisorActive) {
   return profiles;
 }
 
-export async function loadAccount(api, userId, selected, month, includeDirectory = false, reportYear = null, includeCash = false) {
+export async function loadAccount(api, userId, selected, month, includeDirectory = false, reportYear = null, includeCash = false, detailYear = null) {
   const [grants, advisors, settings] = await Promise.all([
     api.list('advisor_access', {order: 'granted_at.desc,id.asc'}),
     api.list('advisors', {select: 'user_id,professional_name,is_active', order: 'professional_name.asc,user_id.asc'}),
@@ -244,15 +244,17 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
   const owned = {user_id: 'eq.' + (client || userId)};
   const first = month + '-01';
   const last = monthAfter(month);
-  const forMonth = column => ({...owned, order: column + '.desc,id.desc',
-    and: '(' + column + '.gte.' + first + ',' + column + '.lt.' + last + ')'});
+  const transactionFirst = detailYear ? detailYear + '-01-01' : first;
+  const transactionLast = detailYear ? (Number(detailYear) + 1) + '-01-01' : last;
+  const transactionPeriod = column => ({...owned, order: column + '.desc,id.desc',
+    and: '(' + column + '.gte.' + transactionFirst + ',' + column + '.lt.' + transactionLast + ')'});
   const linkedMoves = access.transactions && access.debts ? api.list('debt_movements', {
     ...owned, select: 'id,transaction_id,managed_purchase,movement_type,amount', transaction_id: 'not.is.null',
     managed_purchase: 'eq.false', order: 'id.asc'
   }) : [];
   const [tx, debtMoves, categories, budgets, goals, debts, verses, links, profiles, profileNames, annual, incomePlans, cashOpenings] = await Promise.all([
-    access.transactions ? api.list('transactions', forMonth('transaction_date')) : [],
-    access.debts ? api.list('debt_movements', {...forMonth('movement_date'), movement_type: 'eq.payment'}) : [],
+    access.transactions ? api.list('transactions', transactionPeriod('transaction_date')) : [],
+    access.debts ? api.list('debt_movements', {...transactionPeriod('movement_date'), movement_type: 'eq.payment'}) : [],
     client ? [] : api.list('categories', {or: '(user_id.is.null,user_id.eq.' + userId + ')', order: 'sort_order.asc,name.asc,id.asc'}),
     access.budgets ? api.list('budget_progress', {...owned, budget_month: 'eq.' + first, order: 'category.asc,id.asc'}) : [],
     access.savings ? api.list('savings_goal_progress', {...owned, order: 'name.asc,id.asc'}) : [],
@@ -277,20 +279,23 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
     const fresh = await api.list('advisor_access', {id: 'eq.' + grant.id});
     const same = fresh[0] && currentGrant(fresh[0]) &&
       Object.values(permissions).every(([flag]) => fresh[0][flag] === grant[flag]);
-    if (!active || !same) return loadAccount(api, userId, '', month, includeDirectory, reportYear, includeCash);
+    if (!active || !same) return loadAccount(api, userId, '', month, includeDirectory, reportYear, includeCash, detailYear);
   }
   const incomePlanReport = compareIncomePlans(incomePlans, tx, access.transactions);
   const comparison = budgetComparison(budgets, tx, access.transactions, linkedPayments, incomePlanReport.expected);
   const actualByCategory = new Map(comparison.rows.map(row => [categoryKey(row.name), row]));
   const linkIds = new Set(links.filter(row => !row.managed_purchase).map(row => row.transaction_id));
-  const entries = tx.map(row => ({...row, occurred_on: row.transaction_date, kind: row.transaction_type,
-    linked: linkIds.has(row.id),
-    spendingClass: expenseCents(row, linkedPayments) && Object.hasOwn(spendingTypes, row.spending_type) ? row.spending_type : null}));
+  const entries = tx.map(row => {
+    const expense = expenseCents(row, linkedPayments);
+    return {...row, occurred_on: row.transaction_date, kind: row.transaction_type,
+      linked: linkIds.has(row.id), expenseAmount: expense / 100,
+      spendingClass: expense && Object.hasOwn(spendingTypes, row.spending_type) ? row.spending_type : null};
+  });
   const debtEntries = debtMoves.filter(row => !row.transaction_id).map(row => ({...row,
     occurred_on: row.movement_date, kind: 'debt_payment', description: row.notes || 'Pago de deuda'}));
   const transactions = [...entries, ...debtEntries].sort((a, b) =>
     b.occurred_on.localeCompare(a.occurred_on) || b.id.localeCompare(a.id));
-  return {client, access, grants, advisors, advisorActive, settings: ownSettings,
+  return {client, detailYear, access, grants, advisors, advisorActive, settings: ownSettings,
     profileNames, alias: profiles[0]?.full_name?.trim(), currency: client ? null : ownSettings.currency,
     transactions, spendingTypesSummary: summarizeSpendingTypes(tx, linkedPayments), categories: categories.map(row => ({...row, kind: row.transaction_type})),
     budgets: budgets.map(row => {

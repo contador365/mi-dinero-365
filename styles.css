@@ -221,3 +221,8 @@ dialog::backdrop { background: #102d24a0; }
   .top-actions { gap: 0; }
   .top-actions .quiet { padding-inline: .34rem; font-size: .82rem; }
 }
+
+.transaction-metric { width: 100%; min-height: 44px; text-align: left; font: inherit; color: inherit; }
+.transaction-metric:hover { background: #eff7f1; border-color: #39775e; }
+.transaction-metric .transaction-metric-link { color: #28634c; font-size: .82rem; font-weight: 650; text-decoration: underline; text-underline-offset: .2em; }
+.movement-filters button[aria-pressed="true"] { background: var(--green); color: var(--white); }
