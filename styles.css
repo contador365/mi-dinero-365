@@ -243,3 +243,7 @@ dialog::backdrop { background: #102d24a0; }
 .reflection-controls button:first-child { justify-self: start; }
 .reflection-controls button:last-child { justify-self: end; }
 .reflection-position { color: var(--muted); font-size: .84rem; font-variant-numeric: tabular-nums; }
+
+.category-label { display: inline-flex; align-items: center; gap: .32rem; max-width: 100%; vertical-align: middle; }
+.category-label > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.category-icon { display: inline-grid; flex: 0 0 1.5em; width: 1.5em; height: 1.5em; place-items: center; border-radius: .4em; background: #eaf3ed; font-size: 1em; line-height: 1; }

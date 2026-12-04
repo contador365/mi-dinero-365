@@ -1,7 +1,7 @@
-const cacheName = 'mi-dinero-365-static-v19';
+const cacheName = 'mi-dinero-365-static-v20';
 const scope = self.registration.scope;
 const prefix = 'mi-dinero-365-static-';
-const shell = ['./', './index.html', './styles.css', './app.js', './guide.js', './finance.js', './data.js', './accounts.js', './supabase.js',
+const shell = ['./', './index.html', './styles.css', './app.js', './guide.js', './finance.js', './data.js', './accounts.js', './category-icons.js', './supabase.js',
   './screens.js', './planning.js', './reflections.js', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-180.png']
   .map(path => new URL(path, scope).href);
 const allowed = new Set(shell);

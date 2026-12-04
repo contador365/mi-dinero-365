@@ -1,6 +1,7 @@
 import {cents, kinds, spendingTypes, localDate, dateLabel, numberLocales} from './finance.js';
 import {summarizeSpendingTypes, transactionPayload} from './data.js';
 import {accountChoices, accountName, filterByAccount, globalName} from './accounts.js';
+import {categoryIcon} from './category-icons.js';
 
 export function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -134,6 +135,13 @@ function spendingOverview(ctx, totals = ctx.spendingTypesSummary) {
   return panel;
 }
 
+function categoryLabel(name, kind, categories) {
+  return el('span', {class: 'category-label'}, [
+    el('span', {class: 'category-icon', 'aria-hidden': 'true'}, categoryIcon(name, kind, categories)),
+    el('span', {}, name)
+  ]);
+}
+
 function movementRow(ctx, item, actions = [], displayedAmount = item.amount) {
   if (item.kind === 'transfer') {
     const direction = 'De ' + accountName(ctx.moneyAccounts, item.source_account_id) +
@@ -145,8 +153,10 @@ function movementRow(ctx, item, actions = [], displayedAmount = item.amount) {
   const chargeLabel = item.charged_to_debt_id ? (chargedDebt ? 'Cargado a ' + chargedDebt : 'Compra a crédito') : null;
   const accountLabel = !item.charged_to_debt_id && (ctx.settings.detailed_accounts || item.account_id)
     ? accountName(ctx.moneyAccounts, item.account_id) : null;
-  const detail = [dateLabel(item.occurred_on), item.category || debt || kinds[item.kind], chargeLabel, accountLabel,
-    item.linked ? 'Vinculado a deuda' : null].filter(Boolean).join(' · ');
+  const parts = [dateLabel(item.occurred_on),
+    item.category ? categoryLabel(item.category, item.kind, ctx.categories) : debt || kinds[item.kind],
+    chargeLabel, accountLabel, item.linked ? 'Vinculado a deuda' : null].filter(Boolean);
+  const detail = el('span', {}, parts.flatMap((part, index) => index ? [' · ', part] : [part]));
   const title = item.description || item.merchant || item.category || kinds[item.kind];
   const labeledTitle = item.spendingClass ? el('span', {class: 'spending-row-title'}, [
     el('span', {}, title), spendingBadge(item.spendingClass)
@@ -223,7 +233,7 @@ function budgetReport(ctx, report, summary, annual, usesPlannedIncome) {
     el('thead', {}, el('tr', {}, ['Categoría', 'Presupuesto', 'Gasto real', 'Te queda por gastar'].map(label =>
       el('th', {scope: 'col'}, label)))),
     el('tbody', {}, report.rows.map(row => el('tr', {}, [
-      el('th', {scope: 'row'}, row.name),
+      el('th', {scope: 'row'}, categoryLabel(row.name, 'expense', ctx.categories)),
       el('td', {}, row.planned === null ? 'Sin presupuesto' : amountLabel(row.planned)),
       el('td', {}, amountLabel(row.actual)),
       el('td', {class: row.remaining < 0 ? 'danger-text' : ''}, amountLabel(row.remaining))
@@ -397,7 +407,7 @@ function editMovement(ctx, item = {}, {goal: defaultGoal, debt: defaultDebt} = {
     debtField.addEventListener('change', () => { accountField.hidden = Boolean(debtField.value); });
     const savingAccounts = ctx.moneyAccounts.filter(account => account.kind === 'savings');
     related.replaceChildren(
-      field('Categoría', select('category', [['', 'Seleccionar'], ...choices.map(name => [name, name])], item.category, true)),
+      field('Categoría', select('category', [['', 'Seleccionar'], ...choices.map(name => [name, categoryIcon(name, kind.value, ctx.categories) + ' ' + name])], item.category, true)),
       ...(kind.value === 'expense' ? [field('¿Qué tipo de gasto fue?', select('spending_type',
         [['', 'Seleccionar'], ...Object.entries(spendingTypes)], item.spending_type, true)),
         field('Forma de pago', debtField),
@@ -611,4 +621,4 @@ export function movements(ctx) {
 
 
 export {field, input, amount, select, empty, muted, heading, form, period, row, list, section, dialog, edit, deleteAction,
-  editMovement, editPayment, editTransfer};
+  editMovement, editPayment, editTransfer, categoryLabel};

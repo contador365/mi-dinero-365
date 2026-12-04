@@ -2,14 +2,15 @@ import {dateLabel, kinds} from './finance.js';
 import {permissions, currentGrant} from './data.js';
 import {openReflections} from './reflections.js';
 import {accountKinds, globalName} from './accounts.js';
+import {categoryIcon, categoryIconOptions} from './category-icons.js';
 import {el, button, field, input, amount, select, empty, muted, heading, form, period, row, list,
-  section, dialog, edit, deleteAction, editMovement, editPayment, editTransfer} from './screens.js';
+  section, dialog, edit, deleteAction, editMovement, editPayment, editTransfer, categoryLabel} from './screens.js';
 
 function budgetEdit(ctx, item = {}) {
   const names = [...new Set(ctx.categories.filter(c => c.kind === 'expense' && c.is_active).map(c => c.name))];
   if (item.category && !names.includes(item.category)) names.unshift(item.category);
   edit(ctx, item.id ? 'Editar presupuesto' : 'Nuevo presupuesto', [
-    field('Categoría de gasto', select('category', [['', 'Seleccionar'], ...names.map(name => [name, name])], item.category, true)),
+    field('Categoría de gasto', select('category', [['', 'Seleccionar'], ...names.map(name => [name, categoryIcon(name, 'expense', ctx.categories) + ' ' + name])], item.category, true)),
     field('Límite del mes', amount('amount', item.amount))
   ], 'budgets', item.id, data => ({...data, budget_month: ctx.month + '-01'}));
 }
@@ -38,8 +39,8 @@ function budgets(ctx) {
       ctx.client ? null : button('Nuevo presupuesto', () => budgetEdit(ctx), {
         class: 'primary', disabled: !ctx.categories.some(c => c.kind === 'expense' && c.is_active)
       }),
-      !ctx.access.transactions ? muted('Para calcular el gasto se necesita acceso a los transacciones.') : null,
-      list(ctx.budgets.map(item => row(item.name,
+      !ctx.access.transactions ? muted('Para calcular el gasto se necesita acceso a las transacciones.') : null,
+      list(ctx.budgets.map(item => row(categoryLabel(item.name, 'expense', ctx.categories),
         ctx.access.transactions ? ctx.money(item.used) + ' usados de ' + ctx.money(item.amount) : 'Límite del mes',
         ctx.money(ctx.access.transactions ? item.remaining_amount : item.amount), ctx.client ? [] : [
           button('Editar', () => budgetEdit(ctx, item), {class: 'quiet'}),
@@ -104,14 +105,15 @@ function debts(ctx) {
 
 const categoryEdit = (ctx, item = {}) => edit(ctx, item.id ? 'Editar categoría' : 'Nueva categoría', [
   field('Nombre', input('name', item.name, {required: true, maxlength: 80})),
-  item.id ? null : field('Tipo', select('transaction_type', Object.entries(kinds).filter(([key]) => key !== 'debt_payment'), 'expense', true))
+  item.id ? null : field('Tipo', select('transaction_type', Object.entries(kinds).filter(([key]) => key !== 'debt_payment'), 'expense', true)),
+  field('Ícono', select('icon', categoryIconOptions(item.icon), item.icon || 'auto', true))
 ], 'categories', item.id, data => ({...data, name: data.name.trim()}));
 
 function categories(ctx) {
   return section('Categorías', [
-    muted('Los transacciones y presupuestos guardan el nombre original de la categoría.'),
+    muted('Las transacciones y los presupuestos guardan el nombre original de la categoría.'),
     button('Nueva categoría', () => categoryEdit(ctx), {class: 'primary'}),
-    list(ctx.categories.map(item => row(item.name, [kinds[item.kind], item.user_id ? 'Personal' : 'Predeterminada',
+    list(ctx.categories.map(item => row(categoryLabel(item.name, item.kind, [item]), [kinds[item.kind], item.user_id ? 'Personal' : 'Predeterminada',
       item.is_active ? null : 'Inactiva'].filter(Boolean).join(' · '), null, item.user_id ? [
       button('Editar', () => categoryEdit(ctx, item), {class: 'quiet'}), deleteAction(ctx, 'categories', item)
     ] : [])), 'Aún no hay categorías.')
