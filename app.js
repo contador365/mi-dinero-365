@@ -37,6 +37,7 @@ let state = null;
 let timer;
 let installPrompt;
 let offerGuide = false;
+let journalDay = '';
 const guide = createGuide({
   goTo(step) {
     if (step.plan) plan = step.plan;
@@ -150,7 +151,7 @@ function navigate(id, {fromGuide = false, fromSummary = false} = {}) {
   if (!fromGuide && !guide.matches(id, plan)) guide.stop();
   section = id;
   window.scrollTo({top: 0});
-  if (state && !client && !['home', 'share'].includes(id)
+  if (state && !client && !['home', 'journal', 'share'].includes(id)
       && (state.detailYear === (id === 'movements' ? movementYear : null))) render();
   else void load();
 }
@@ -189,6 +190,7 @@ async function load({silent = false} = {}) {
 }
 
 function render() {
+  if (section === 'journal') journalDay = localDate();
   if (offerGuide) {
     offerGuide = false;
     if (section === 'home' && !client) guide.start(user.id, true);
@@ -261,8 +263,16 @@ function render() {
 window.addEventListener('pagehide', () => {
   if (user) void exit();
 });
+function refreshJournalDay() {
+  if (section === 'journal' && state && journalDay !== localDate()) render();
+}
+
 document.addEventListener('visibilitychange', () => {
-  if (!client || !user) return;
+  if (!user) return;
+  if (!client) {
+    if (!document.hidden) refreshJournalDay();
+    return;
+  }
   if (document.hidden) {
     generation++;
     state = null;
@@ -272,7 +282,9 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 setInterval(() => {
-  if (client && user && !document.hidden && state) void load({silent: true});
+  if (!user || document.hidden || !state) return;
+  if (client) void load({silent: true});
+  else refreshJournalDay();
 }, 30000);
 
 renderAuth();

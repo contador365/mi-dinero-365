@@ -1,5 +1,6 @@
 import {dateLabel, kinds} from './finance.js';
 import {permissions, currentGrant} from './data.js';
+import {openReflections} from './reflections.js';
 import {el, button, field, input, amount, select, empty, muted, heading, form, period, row, list,
   section, dialog, edit, deleteAction, editMovement, editPayment} from './screens.js';
 
@@ -133,6 +134,41 @@ export function planning(ctx) {
   ]);
 }
 
+function reflectionCarousel(ctx) {
+  const {readings, remember} = openReflections(ctx.verses, ctx.user.id);
+  if (!readings.length) return empty('Aún no hay reflexiones disponibles.');
+  let index = 0;
+  const article = el('article', {class: 'reflection-card', 'aria-labelledby': 'reflection-reference'});
+  const position = el('span', {class: 'reflection-position', role: 'status'});
+  function showReading() {
+    const reading = readings[index];
+    remember(reading);
+    article.replaceChildren(
+      el('h2', {id: 'reflection-reference'}, reading.reference),
+      el('blockquote', {}, reading.verse_text),
+      ...(reading.translation ? [el('p', {class: 'reflection-translation'}, reading.translation)] : []),
+      el('div', {class: 'reflection-note'}, [
+        el('h3', {}, 'Para reflexionar'),
+        el('p', {}, reading.reflection)
+      ])
+    );
+    position.textContent = (index + 1) + ' de ' + readings.length;
+  }
+  function move(offset) {
+    index = (index + offset + readings.length) % readings.length;
+    showReading();
+  }
+  showReading();
+  return el('div', {class: 'reflection-carousel'}, [
+    article,
+    readings.length > 1 ? el('div', {class: 'reflection-controls', role: 'group', 'aria-label': 'Navegar reflexiones'}, [
+      button('Anterior', () => move(-1), {class: 'quiet', 'aria-controls': 'reflection-reference'}),
+      position,
+      button('Siguiente', () => move(1), {class: 'primary', 'aria-controls': 'reflection-reference'})
+    ]) : null
+  ]);
+}
+
 export function journal(ctx) {
   if (ctx.client) return empty('Abre tu cuenta para ver las reflexiones.');
   const show = ctx.settings.show_bible_verses;
@@ -150,10 +186,7 @@ export function journal(ctx) {
   }, {class: 'quiet'});
   return el('div', {class: 'flow'}, [
     heading('Reflexiones', null, toggle),
-    show ? list(ctx.verses.map(item => el('li', {class: 'panel'}, [
-      el('h2', {}, item.reference), el('p', {}, item.verse_text),
-      muted(item.translation), el('p', {}, item.reflection)
-    ])), 'Aún no hay reflexiones disponibles.') : empty('Los versículos están ocultos en tu cuenta.')
+    show ? reflectionCarousel(ctx) : empty('Los versículos están ocultos en tu cuenta.')
   ]);
 }
 
