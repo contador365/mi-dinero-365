@@ -28,6 +28,7 @@ let month = localDate().slice(0, 7);
 let reportMode = 'month';
 let reportYear = month.slice(0, 4);
 let movementYear = null;
+let movementAccount = 'all';
 let movementFilter = 'all';
 let movementFromSummary = false;
 let focusMovementHeading = false;
@@ -81,6 +82,7 @@ async function exit() {
   reportYear = month.slice(0, 4);
   movementYear = null;
   movementFilter = 'all';
+  movementAccount = 'all';
   movementFromSummary = false;
   focusMovementHeading = false;
   section = 'home';
@@ -142,17 +144,19 @@ function skeleton(content) {
   app.replaceChildren(nav, content);
 }
 
-function navigate(id, {fromGuide = false, fromSummary = false} = {}) {
-  if (id === 'movements' && !fromSummary && (section !== 'movements' || fromGuide)) {
+function navigate(id, {fromGuide = false, keepFilters = false} = {}) {
+  if (id === 'movements' && !keepFilters && (section !== 'movements' || fromGuide)) {
     movementYear = null;
     movementFilter = 'all';
+    movementAccount = 'all';
     movementFromSummary = false;
   }
   if (!fromGuide && !guide.matches(id, plan)) guide.stop();
   section = id;
   window.scrollTo({top: 0});
   if (state && !client && !['home', 'journal', 'share'].includes(id)
-      && (state.detailYear === (id === 'movements' ? movementYear : null))) render();
+      && (state.detailYear === (id === 'movements' ? movementYear : null))
+      && !(id === 'plan' && plan === 'accounts')) render();
   else void load();
 }
 
@@ -172,7 +176,8 @@ async function load({silent = false} = {}) {
   try {
     const year = section === 'home' && reportMode === 'year' ? reportYear : null;
     const detailYear = section === 'movements' ? movementYear : null;
-    const account = await loadAccount(api, myId, chosen, month, section === 'share', year, section === 'home', detailYear);
+    const account = await loadAccount(api, myId, chosen, month, section === 'share', year, section === 'home', detailYear,
+      section === 'plan' && plan === 'accounts');
     if (current !== generation) return;
     if (chosen && !account.client) message('Esta autorización ya no está activa.');
     client = account.client;
@@ -198,13 +203,27 @@ function render() {
   const view = generation;
   const context = {
     ...state, api, user, month, plan, client, reportMode, reportYear, report, message, load, navigate,
-    movementYear, movementFilter, movementFromSummary,
+    movementYear, movementFilter, movementFromSummary, movementAccount,
     openTransactions(filter) {
       movementYear = reportMode === 'year' ? reportYear : null;
       movementFilter = filter;
+      movementAccount = 'all';
       movementFromSummary = true;
       focusMovementHeading = true;
-      navigate('movements', {fromSummary: true});
+      navigate('movements', {keepFilters: true});
+    },
+    openAccount(value) {
+      movementYear = null;
+      movementFilter = 'all';
+      movementAccount = value;
+      movementFromSummary = false;
+      focusMovementHeading = true;
+      navigate('movements', {keepFilters: true});
+    },
+    setMovementAccount(value) {
+      movementAccount = value;
+      render();
+      app.querySelector('#movement-account')?.focus({preventScroll: true});
     },
     setMovementFilter(value) {
       movementFilter = value;
@@ -221,7 +240,12 @@ function render() {
     money: moneyFormatter(state.currency),
     isCurrentView: () => generation === view,
     setClient(id) { guide.stop(); client = id; section = id ? 'home' : 'share'; return load(); },
-    setPlan(id) { if (!guide.matches(section, id)) guide.stop(); plan = id; render(); },
+    setPlan(id) {
+      if (!guide.matches(section, id)) guide.stop();
+      plan = id;
+      if (id === 'accounts') void load();
+      else render();
+    },
     setMonth(value) {
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value) || value === month) return;
       month = value;

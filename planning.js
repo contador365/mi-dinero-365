@@ -1,8 +1,9 @@
 import {dateLabel, kinds} from './finance.js';
 import {permissions, currentGrant} from './data.js';
 import {openReflections} from './reflections.js';
+import {accountKinds, globalName} from './accounts.js';
 import {el, button, field, input, amount, select, empty, muted, heading, form, period, row, list,
-  section, dialog, edit, deleteAction, editMovement, editPayment} from './screens.js';
+  section, dialog, edit, deleteAction, editMovement, editPayment, editTransfer} from './screens.js';
 
 function budgetEdit(ctx, item = {}) {
   const names = [...new Set(ctx.categories.filter(c => c.kind === 'expense' && c.is_active).map(c => c.name))];
@@ -117,9 +118,51 @@ function categories(ctx) {
   ]);
 }
 
+function accountEdit(ctx, account = {}) {
+  edit(ctx, account.id ? 'Editar nombre de cuenta' : 'Nueva cuenta', [
+    field('Nombre de la cuenta', input('name', account.name || '', {maxlength: 80, required: true})),
+    account.id ? null : field('Tipo de cuenta', select('kind', Object.entries(accountKinds), 'checking', true))
+  ], 'money_accounts', account.id, data => ({...data, name: data.name.trim()}));
+}
+
+function accounts(ctx) {
+  const active = ctx.settings.detailed_accounts;
+  const toggle = button(active ? 'Usar modo sencillo' : 'Activar cuentas detalladas', async event => {
+    const control = event.currentTarget;
+    control.disabled = true;
+    try {
+      await ctx.api.updateSettings(ctx.user.id, {detailed_accounts: !active});
+      await ctx.load();
+    } catch (error) {
+      ctx.report(error);
+    } finally {
+      control.disabled = false;
+    }
+  }, {class: 'primary'});
+  const balance = account => ctx.money((ctx.accountBalances?.get(account) ?? 0) / 100);
+  return section('Cuentas detalladas', [
+    muted(active ? 'Cada cuenta nueva empieza en cero. Para repartir el dinero que ya tienes, registra una transferencia desde Dinero disponible (global).'
+      : 'En el modo sencillo, registra tus transacciones con un solo balance de dinero disponible. Activa esta función cuando quieras llevar cuentas separadas.'),
+    toggle,
+    active ? el('div', {class: 'actions'}, [
+      button('Nueva cuenta', () => accountEdit(ctx), {class: 'quiet'}),
+      ctx.moneyAccounts.length ? button('Transferir', () => editTransfer(ctx), {class: 'quiet'}) : null
+    ]) : null,
+    active ? el('ul', {class: 'rows'}, [
+      row(globalName, ctx.cashOpening ? 'Balance al día de hoy' : 'Cambio neto · Balance inicial pendiente', balance(null),
+        [button('Ver transacciones', () => ctx.openAccount('global'), {class: 'quiet'})]),
+      ...ctx.moneyAccounts.map(account => row(account.name, accountKinds[account.kind], balance(account.id),
+        [button('Ver transacciones', () => ctx.openAccount(account.id), {class: 'quiet'}),
+          button('Editar nombre', () => accountEdit(ctx, account), {class: 'quiet'})]))
+    ]) : null,
+    active ? muted('La cuenta de ahorros dice dónde está el dinero. La meta dice para qué lo guardas.') : null,
+    active && ctx.debts.length ? muted('Puedes filtrar tus tarjetas y préstamos desde Transacciones. Sus balances están en Deudas.') : null
+  ]);
+}
+
 const plans = [
   ['budgets', 'Presupuestos', budgets], ['savings', 'Metas', goals],
-  ['debts', 'Deudas', debts], ['categories', 'Categorías', categories]
+  ['debts', 'Deudas', debts], ['categories', 'Categorías', categories], ['accounts', 'Cuentas', accounts]
 ];
 
 export function planning(ctx) {
