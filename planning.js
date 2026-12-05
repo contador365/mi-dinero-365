@@ -1,10 +1,10 @@
-import {dateLabel, kinds} from './finance.js';
+import {dateLabel, kinds, localDate, numberLocales} from './finance.js';
 import {permissions, currentGrant} from './data.js';
 import {openReflections} from './reflections.js';
 import {accountKinds, globalName} from './accounts.js';
 import {categoryIcon, categoryIconOptions} from './category-icons.js';
-import {loanTypes} from './loans.js';
-import {loanPanel, setupLoan} from './loan-screens.js';
+import {loanTerms, loanTypes} from './loans.js';
+import {loanPanel, loanSnapshot, setupLoan} from './loan-screens.js';
 import {el, button, field, input, amount, select, empty, muted, heading, form, period, row, list,
   section, dialog, edit, deleteAction, editMovement, editPayment, editTransfer, editCashOpening, categoryLabel} from './screens.js';
 
@@ -83,26 +83,92 @@ const debtTypes = Object.entries({credit_card: 'Tarjeta de crédito', personal_l
   auto_loan: 'Préstamo de auto', mortgage: 'Hipoteca', student_loan: 'Préstamo estudiantil',
   medical: 'Deuda médica', other: 'Otra'});
 
-const debtEdit = (ctx, item = {}) => edit(ctx, item.id ? 'Editar deuda' : 'Nueva deuda', [
-  field('Nombre', input('name', item.name, {required: true, maxlength: 100})),
-  field('Tipo de deuda', select('debt_type', debtTypes, item.debt_type || 'other', true)),
-  field('Balance inicial', amount('initial_balance', item.initial_balance, '0'))
-], 'debts', item.id, data => ({...data, name: data.name.trim()}));
+function debtEdit(ctx, item = {}, hasPlan = false) {
+  edit(ctx, item.id ? 'Editar deuda' : 'Nueva deuda', [
+    field('Nombre', input('name', item.name, {required: true, maxlength: 100})),
+    field('Tipo de deuda', select('debt_type', debtTypes, item.debt_type || 'other', true)),
+    field('Balance inicial', amount('initial_balance', item.initial_balance, '0')),
+    !hasPlan ? field('Tasa anual de interés (%) · opcional', input('interest_rate', Number(item.interest_rate) || '',
+      {type: 'number', min: '0', max: '999.9999', step: '0.0001', inputmode: 'decimal'})) : null
+  ], 'debts', item.id, data => ({
+    ...data, name: data.name.trim(), ...(!hasPlan && {interest_rate: data.interest_rate || '0'})
+  }));
+}
+
+const debtShare = new Intl.NumberFormat(numberLocales, {style: 'percent', maximumFractionDigits: 1});
+
+function debtOverview(ctx, outstanding) {
+  const total = outstanding.reduce((sum, debt) => sum + debt.balanceCents, 0);
+  const dates = outstanding.map(debt => debt.snapshot?.projection.payoff).filter(Boolean).sort();
+  return el('div', {class: 'debt-overview', role: 'region', 'aria-label': 'Panorama de deudas'}, [
+    el('p', {class: 'debt-total'}, ['Total pendiente ', el('strong', {}, ctx.money(total / 100))]),
+    total && dates.length === outstanding.length ? muted('Fecha estimada para saldar todas ' + dateLabel(dates.at(-1))) : null,
+    total ? el('ul', {class: 'rows'}, [...outstanding].sort((a, b) => b.balanceCents - a.balanceCents).map(debt => {
+      const date = debt.snapshot?.projection.payoff;
+      return el('li', {class: 'debt-chart-row'}, [
+        el('div', {class: 'debt-chart-label'}, [el('strong', {}, debt.name), el('span', {}, ctx.money(debt.balance))]),
+        el('meter', {min: 0, max: total, value: debt.balanceCents, 'aria-hidden': 'true'}),
+        muted(debtShare.format(debt.balanceCents / total) + ' del total · ' + (date
+          ? 'Liquidación estimada ' + dateLabel(date)
+          : debt.snapshot ? 'Liquidación sin estimado con el pago actual' : 'Sin fecha estimada'))
+      ]);
+    })) : muted('Tus deudas registradas están saldadas.')
+  ]);
+}
+
+function debtStrategies(ctx, outstanding) {
+  const choice = select('debt_strategy', [['snowball', 'Bola de nieve · balance más pequeño'],
+    ['avalanche', 'Avalancha · interés más alto']], 'snowball');
+  const content = el('div', {'aria-live': 'polite'});
+  function update() {
+    const avalanche = choice.value === 'avalanche';
+    const ranked = [...outstanding].filter(debt => !avalanche || debt.annualRate != null)
+      .sort((a, b) => (avalanche ? b.annualRate - a.annualRate : 0) || a.balanceCents - b.balanceCents);
+    content.replaceChildren(
+      muted(avalanche ? 'Pon el extra en la deuda con la tasa más alta. Puede ayudarte a pagar menos intereses.'
+        : 'Pon el extra en la deuda con el balance más pequeño. Cuando la saldes, pasa ese extra a la próxima.'),
+      ranked.length ? el('ol', {class: 'debt-priority'}, ranked.map(debt =>
+        el('li', {}, debt.name + ' · ' + ctx.money(debt.balance) + (avalanche ? ' · ' + debt.annualRate + '%' : ''))))
+        : muted('Añade una tasa de interés en Editar deuda para empezar.'),
+      ...(avalanche && ranked.length < outstanding.length
+        ? [muted('Falta una tasa registrada para ' + outstanding.filter(debt => debt.annualRate == null).map(debt => debt.name).join(', ') + '.')] : [])
+    );
+  }
+  choice.addEventListener('change', update);
+  update();
+  return el('details', {class: 'debt-strategies'}, [
+    el('summary', {}, 'Cómo empezar a saldar tus deudas'),
+    muted('Cubre primero los pagos requeridos de todas tus deudas. Si tienes dinero extra, escoge dónde aplicarlo.'),
+    field('Estrategia para los abonos extra', choice), content,
+    outstanding.some(debt => debt.snapshot) ? muted('En los préstamos con plan puedes tocar Ver ahorro para estimar cuánto ahorrarías con un abono.') : null
+  ]);
+}
 
 function debts(ctx) {
+  const plans = new Map(ctx.loanPlans.map(plan => [plan.id, plan]));
+  const today = localDate();
+  const items = ctx.debts.map(item => {
+    const plan = plans.get(item.id);
+    const snapshot = plan ? loanSnapshot(ctx, item, plan) : null;
+    const annualRate = snapshot ? Number(loanTerms(plan, snapshot.rates, today).annualRate) : Number(item.interest_rate) || null;
+    return {...item, snapshot, annualRate, balanceCents: Math.max(0, Math.round(Number(item.balance) * 100))};
+  });
+  const outstanding = items.filter(item => item.balanceCents > 0);
   return section('Deudas', [
     muted('Registra una compra para aumentar el balance de la deuda o un pago para reducirlo.'),
     ctx.client ? null : button('Nueva deuda', () => debtEdit(ctx), {class: 'primary', 'data-guide': 'new-debt'}),
-    list(ctx.debts.map(item => {
+    !ctx.client && items.length ? debtOverview(ctx, outstanding) : null,
+    !ctx.client && outstanding.length ? debtStrategies(ctx, outstanding) : null,
+    list(items.map(item => {
       const credit = Number(item.balance) < 0;
-      const plan = ctx.loanPlans.find(entry => entry.id === item.id);
+      const plan = item.snapshot;
       const detail = 'Balance inicial ' + ctx.money(item.principal) + ' · pagado ' + ctx.money(item.paid);
       const summary = row(item.name, detail, (credit ? 'A favor ' : 'Pendiente ') + ctx.money(Math.abs(item.balance)), ctx.client ? [] : [
         item.status === 'active' && !plan ? button('Registrar compra', () => editMovement(ctx, {}, {debt: item.id}), {class: 'quiet'}) : null,
         !plan ? button('Registrar pago', () => editPayment(ctx, {}, item.id), {class: 'quiet'}) : null,
         !plan && item.status === 'active' && loanTypes.has(item.debt_type)
           ? button('Activar plan de pagos', () => setupLoan(ctx, item), {class: 'quiet'}) : null,
-        button('Editar', () => debtEdit(ctx, item), {class: 'quiet'})
+        button('Editar', () => debtEdit(ctx, item, Boolean(plan)), {class: 'quiet'})
       ].filter(Boolean));
       if (plan) summary.append(loanPanel(ctx, item, plan));
       return summary;

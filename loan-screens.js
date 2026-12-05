@@ -1,5 +1,5 @@
 import {accountChoices} from './accounts.js';
-import {cents, dateLabel, localDate} from './finance.js';
+import {cents, dateLabel, localDate, moneyFormatter} from './finance.js';
 import {loanAmounts, loanInstallment, loanParts, loanProjection, loanTerms, loanTotal} from './loans.js';
 import {amount, button, deleteAction, dialog, el, field, form, input, muted, select} from './screens.js';
 
@@ -170,10 +170,42 @@ async function registerLoanPayment(ctx, debt, plan, due = null, parts = null, us
   }, ctx.report));
 }
 
-export function loanPanel(ctx, debt, plan) {
+export function loanSnapshot(ctx, debt, plan) {
   const rates = ctx.loanRates.filter(change => change.debt_id === debt.id);
   const history = ctx.loanHistory.filter(item => item.debt_id === debt.id);
-  const projection = estimateProject(debt.balance, plan, rates, history);
+  return {plan, rates, history, projection: estimateProject(debt.balance, plan, rates, history)};
+}
+
+function amortizationTable(ctx, installments) {
+  const format = moneyFormatter(null);
+  const columns = ['Fecha', 'Pago', 'Principal', 'Interés', 'Balance'];
+  const tbody = el('tbody');
+  const table = el('table', {class: 'report-table amortization-table', 'aria-label': 'Tabla de amortización'}, [
+    el('thead', {}, el('tr', {}, columns.map(label => el('th', {scope: 'col'}, label)))),
+    tbody
+  ]);
+  function appendRows(start, end) {
+    tbody.append(...installments.slice(start, end).map(({due, parts, end: balance}) =>
+      el('tr', {}, [
+        el('th', {scope: 'row'}, dateLabel(due)),
+        ...[loanTotal(parts), parts.principal, parts.interest, balance].map(value => el('td', {}, format(value / 100)))
+      ])));
+  }
+  appendRows(0, 12);
+  return el('details', {}, [
+    el('summary', {}, 'Pagos futuros estimados'),
+    muted('El pago incluye seguros, contribuciones y otros cargos si aplican. El balance es el principal pendiente después de cada pago.'
+      + (ctx.currency ? ' Cantidades en ' + ctx.currency + '.' : '')),
+    el('div', {class: 'report-table-wrap', tabindex: '0', role: 'region', 'aria-label': 'Pagos estimados por fecha'}, table),
+    installments.length > 12 ? button('Ver los ' + installments.length + ' pagos estimados', event => {
+      appendRows(12);
+      event.currentTarget.hidden = true;
+      table.closest('[role="region"]').focus({preventScroll: true});
+    }, {class: 'quiet'}) : null
+  ]);
+}
+
+export function loanPanel(ctx, debt, {plan, rates, history, projection}) {
   const next = projection.installments[0];
   const nextDate = projection.nextDue;
   const parts = next?.parts ?? (nextDate ? loanInstallment(plan, rates, nextDate, projection.startingBalance) : null);
@@ -197,13 +229,7 @@ export function loanPanel(ctx, debt, plan) {
       projection.startingBalance ? button('Ver ahorro', () => compareExtra(ctx, debt, plan, rates, history, projection), {class: 'quiet'}) : null,
       projection.startingBalance ? button('Cambiar tasa de interés', () => rateChange(ctx, debt, plan, rates, history, projection), {class: 'quiet'}) : null
     ]),
-    projection.installments.length ? el('details', {}, [
-      el('summary', {}, 'Pagos futuros estimados'),
-      muted('Usamos interés mensual estimado y las últimas tasas registradas. Confirma el desglose de tu estado de cuenta al pagar.'),
-      el('ul', {class: 'rows'}, projection.installments.map(({due, parts: breakdown, end}) =>
-        el('li', {}, dateLabel(due) + ' · Pago ' + money(ctx, loanTotal(breakdown)) + ' · Principal '
-          + money(ctx, breakdown.principal) + ' · Interés ' + money(ctx, breakdown.interest) + ' · Balance ' + money(ctx, end))))
-    ]) : null,
+    projection.installments.length ? amortizationTable(ctx, projection.installments) : null,
     rates.length ? el('details', {}, [
       el('summary', {}, 'Cambios de tasa registrados'),
       el('ul', {class: 'rows'}, rates.map(change => el('li', {}, dateLabel(change.effective_date) + ' · '
