@@ -1,3 +1,5 @@
+import {passkeyResponse} from './passkeys.js';
+
 const defaultConfig = {
   url: 'https://lhikgptkprfbawfnxvdo.supabase.co',
   key: 'sb_publishable_Oyda03GschzktkUtZxv3xQ_qOOddVBY'
@@ -8,10 +10,34 @@ export function createApi({url, key} = defaultConfig, request = globalThis.fetch
   let refresh;
   let revision = 0;
   const root = url.replace(/\/$/, '');
+  const storageKey = 'mi-dinero-365:session:' + root;
+
+  function storeSession() {
+    try {
+      if (!session) globalThis.sessionStorage?.removeItem(storageKey);
+      else {
+        const {access_token, refresh_token, expires_at} = session;
+        globalThis.sessionStorage?.setItem(storageKey, JSON.stringify({access_token, refresh_token, expires_at}));
+      }
+    } catch { /* Authentication still works when browser storage is unavailable. */ }
+  }
+
+  function readSession() {
+    try {
+      const value = JSON.parse(globalThis.sessionStorage?.getItem(storageKey) || 'null');
+      return typeof value?.access_token === 'string' && typeof value?.refresh_token === 'string'
+        && Number.isFinite(value?.expires_at) ? value : undefined;
+    } catch { return undefined; }
+  }
+
+  function tokenSession(value) {
+    return {...value, expires_at: value.expires_at ?? Math.floor(Date.now() / 1000) + Number(value.expires_in)};
+  }
 
   function setSession(value) {
     revision++;
-    session = value;
+    session = value ? tokenSession(value) : undefined;
+    storeSession();
   }
 
   async function send(path, {token, headers, ...options} = {}) {
@@ -36,15 +62,16 @@ export function createApi({url, key} = defaultConfig, request = globalThis.fetch
     return result.status === 204 ? null : result.json();
   }
 
-  async function accessToken() {
+  async function accessToken(force = false) {
     if (!session) throw Object.assign(new Error('Inicia sesión de nuevo.'), {status: 401});
-    if (session.expires_at > Date.now() / 1000 + 30) return session.access_token;
+    if (!force && session.expires_at > Date.now() / 1000 + 30) return session.access_token;
     if (!refresh || refresh.revision !== revision) {
       const current = revision;
       const pending = auth('token?grant_type=refresh_token', {refresh_token: session.refresh_token})
         .then(next => {
           if (current !== revision) throw Object.assign(new Error('Sesión cerrada.'), {status: 401});
-          session = next;
+          session = tokenSession({...next, user: next.user || session.user});
+          storeSession();
           return next.access_token;
         })
         .catch(error => {
@@ -58,6 +85,56 @@ export function createApi({url, key} = defaultConfig, request = globalThis.fetch
       refresh = {revision: current, pending};
     }
     return refresh.pending;
+  }
+
+  async function restore() {
+    const saved = readSession();
+    if (!saved) return;
+    setSession(saved);
+    const current = revision;
+    const getUser = async token => (await send('/auth/v1/user', {token})).json();
+    try {
+      const token = await accessToken();
+      let user;
+      try {
+        user = await getUser(token);
+      } catch (error) {
+        if (error.status !== 401 || current !== revision) throw error;
+        user = await getUser(await accessToken(true));
+      }
+      if (current !== revision) return;
+      if (!user?.id) throw new Error('No pudimos verificar la sesión.');
+      session.user = user;
+      return user;
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) {
+        if (current === revision) setSession(undefined);
+        return;
+      }
+      throw error;
+    }
+  }
+
+  async function exchangePasskey(registering) {
+    const path = 'passkeys/' + (registering ? 'registration/' : 'authentication/');
+    const current = revision;
+    try {
+      const token = registering ? await accessToken() : undefined;
+      const {options, challenge_id} = await auth(path + 'options', {}, token);
+      const credential = await passkeyResponse(options, registering);
+      if (current !== revision) throw new Error('La sesión cambió. Intenta de nuevo.');
+      const verificationToken = registering ? await accessToken() : undefined;
+      const result = await auth(path + 'verify', {challenge_id, credential}, verificationToken);
+      if (current !== revision) throw new Error('La sesión cambió. Intenta de nuevo.');
+      if (registering) return result;
+      setSession(result);
+      return result.user;
+    } catch (error) {
+      if (error.code === 'passkey_disabled' || error.status === 404) {
+        throw new Error('La llave de acceso todavía no está habilitada en Supabase. Puedes entrar con tu código por correo.');
+      }
+      throw error;
+    }
   }
 
   async function authorized(path, options) {
@@ -103,6 +180,9 @@ export function createApi({url, key} = defaultConfig, request = globalThis.fetch
   const receiptPath = path => path.split('/').map(encodeURIComponent).join('/');
 
   return {
+    restore,
+    signInWithPasskey: () => exchangePasskey(false),
+    registerPasskey: () => exchangePasskey(true),
     sendCode: email => auth('otp', {email, create_user: true}),
     async verify(email, token) {
       const next = await auth('verify', {email, token, type: 'email'});

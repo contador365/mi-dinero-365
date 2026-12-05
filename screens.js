@@ -56,7 +56,7 @@ function form(fields, label, submit, report) {
   return form;
 }
 
-export function authScreen({email, codeSent, send, verify, change, report, install}) {
+export function authScreen({email, codeSent, send, verify, change, report, install, passkey}) {
   const authForm = codeSent
     ? form([field('Código de verificación', input('token', '', {
       id: 'otp-code', inputmode: 'numeric', autocomplete: 'one-time-code',
@@ -76,7 +76,16 @@ export function authScreen({email, codeSent, send, verify, change, report, insta
     ]),
     el('section', {class: 'welcome-auth'}, [
       el('h2', {}, codeSent ? 'Verifica tu correo' : 'Entra a tu cuenta'),
-      muted(codeSent ? 'Enviamos un código a ' + email + '.' : 'Usa tu correo para iniciar sesión o crear una cuenta.'),
+      !codeSent && passkey ? button('Entrar con llave de acceso', async event => {
+        if (authForm.querySelector('[type="submit"]').disabled) return;
+        const target = event.currentTarget;
+        target.disabled = true;
+        authForm.inert = true;
+        try { await passkey(); }
+        catch (error) { report(error); }
+        finally { authForm.inert = false; target.disabled = false; }
+      }, {class: 'primary'}) : null,
+      muted(codeSent ? 'Enviamos un código a ' + email + '.' : 'Usa tu correo para recibir un código o crear una cuenta.'),
       authForm,
       codeSent ? el('div', {class: 'actions'}, [
         button('Cambiar correo', change, {class: 'quiet'}),
@@ -338,6 +347,9 @@ export function dashboard(ctx) {
     label: monthName.format(new Date(row.month + '-01T00:00:00Z'))})) : [summary];
   return el('div', {class: 'flow report'}, [
     heading(ctx.client ? 'Resumen compartido' : 'Tu resumen', null, reportControls(ctx)),
+    ctx.openPasskey ? el('div', {class: 'actions'}, [
+      button('Activar llave de acceso', ctx.openPasskey, {class: 'quiet'})
+    ]) : null,
     ctx.client ? muted('Consulta al titular sobre la moneda de estos cantidades.') : null,
     transactions ? section(annual ? 'Ingresos y gastos por mes' : 'Ingresos y gastos del mes', [
       el('div', {class: 'report-budget-metrics report-totals'}, [

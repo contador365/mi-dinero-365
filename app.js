@@ -1,7 +1,8 @@
 import {createApi} from './supabase.js';
 import {localDate, moneyFormatter} from './finance.js';
 import {loadAccount} from './data.js';
-import {el, button, authScreen, dashboard, movements} from './screens.js';
+import {el, button, authScreen, dashboard, movements, dialog, form, muted} from './screens.js';
+import {supportsPasskeys} from './passkeys.js';
 import {planning, journal, sharing} from './planning.js';
 
 import {createGuide} from './guide.js';
@@ -39,6 +40,8 @@ let timer;
 let installPrompt;
 let offerGuide = false;
 let journalDay = '';
+let restoring = true;
+const passkeysAvailable = supportsPasskeys();
 const guide = createGuide({
   goTo(step) {
     if (step.plan) plan = step.plan;
@@ -59,7 +62,7 @@ document.addEventListener('keydown', event => {
 window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   installPrompt = event;
-  if (!user) renderAuth();
+  if (!user && !restoring) renderAuth();
 });
 
 function message(text) {
@@ -97,7 +100,7 @@ logout.addEventListener('click', () => { message('Sesión cerrada.'); void exit(
 function report(error) {
   if (user && error.status === 401) {
     void exit();
-    message('La sesión terminó. Solicita un código nuevo.');
+    message('La sesión terminó. Vuelve a entrar con tu llave de acceso o con el código por correo.');
     return;
   }
   const friendly = /fetch|network|load failed/i.test(error.message)
@@ -111,6 +114,12 @@ function renderAuth() {
   app.className = 'auth-layout';
   app.replaceChildren(authScreen({
     email, codeSent, report,
+    passkey: passkeysAvailable ? async () => {
+      user = await api.signInWithPasskey();
+      offerGuide = true;
+      message('');
+      await load();
+    } : undefined,
     async send(address) {
       await api.sendCode(address);
       email = address;
@@ -132,6 +141,16 @@ function renderAuth() {
       renderAuth();
     } : undefined
   }));
+}
+
+function openPasskey() {
+  dialog('Activar llave de acceso', close => form([
+    muted('Guarda una llave para entrar con Face ID u otro método de desbloqueo de tu equipo. Todavía podrás usar el código por correo.')
+  ], 'Guardar llave de acceso', async () => {
+    await api.registerPasskey();
+    close();
+    message('Llave guardada. Ya puedes usarla para entrar.');
+  }, report));
 }
 
 function skeleton(content) {
@@ -205,7 +224,7 @@ function render() {
   const context = {
     ...state, api, user, month, plan, client, reportMode, reportYear, report, message, load, navigate,
     movementYear, movementFilter, movementFromSummary, movementAccount,
-    openGuide,
+    openGuide, openPasskey: passkeysAvailable && !client ? openPasskey : null,
     openTransactions(filter) {
       movementYear = reportMode === 'year' ? reportYear : null;
       movementFilter = filter;
@@ -287,7 +306,15 @@ function render() {
 }
 
 window.addEventListener('pagehide', () => {
-  if (user) void exit();
+  if (!user) return;
+  generation++;
+  state = null;
+  guide.stop();
+  app.replaceChildren();
+  message('');
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted && user) void load();
 });
 function refreshJournalDay() {
   if (section === 'journal' && state && journalDay !== localDate()) render();
@@ -313,6 +340,20 @@ setInterval(() => {
   else refreshJournalDay();
 }, 30000);
 
-renderAuth();
+async function initialize() {
+  app.className = 'auth-layout';
+  app.replaceChildren(el('p', {role: 'status'}, 'Verificando tu sesión…'));
+  try {
+    user = await api.restore();
+  } catch (error) {
+    report(error);
+  } finally {
+    restoring = false;
+  }
+  if (user) await load();
+  else renderAuth();
+}
+
+void initialize();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 
