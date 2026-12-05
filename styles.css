@@ -102,6 +102,11 @@ a { color: var(--leaf); }
 .row-description small { display: block; margin-top: .22rem; color: var(--muted); font-size: .85rem; }
 .row-value { font-weight: 720; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .row-actions button { padding-inline: .5rem; }
+.loan-plan { flex: 0 0 100%; min-width: 0; display: grid; gap: .6rem; padding: .8rem; background: var(--wash, #f3f6f1); border-radius: .7rem; }
+.loan-plan > :is(h3, p), .loan-plan li > p { margin: 0; }
+.loan-plan details { min-width: 0; }
+.loan-plan summary { cursor: pointer; font-weight: 650; }
+.loan-plan li { padding: .5rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .toolbar, .actions, .subnav { display: flex; gap: .35rem .65rem; flex-wrap: wrap; align-items: center; }
 .toolbar { align-items: end; }
 .subnav button { padding-inline: .7rem; background: var(--white); color: var(--muted); border-color: var(--line); }

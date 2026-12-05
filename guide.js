@@ -10,7 +10,7 @@ const simpleSteps = [
   {section: 'plan', plan: 'budgets', target: 'income-plan', title: 'Prepara tu presupuesto',
     text: 'Anota cuánto esperas recibir. En Presupuesto de gastos, agrega un límite por categoría. Luego podrás comparar lo estimado con lo real.'},
   {section: 'plan', plan: 'debts', target: 'new-debt', title: 'Lleva el balance de tus deudas',
-    text: 'Crea tu tarjeta, hipoteca o préstamo con lo que ya debes. Registrar compra aumenta la deuda y Registrar pago registra un pago.'},
+    text: 'Crea tu tarjeta, hipoteca o préstamo con lo que ya debes. En las hipotecas y préstamos puedes activar el plan de pagos, confirmar cada cuota y probar el ahorro de abonar al principal.'},
   {section: 'plan', plan: 'savings', target: 'new-goal', title: 'Crea una meta de ahorro',
     text: 'Ponle un nombre y una cantidad que quieres ahorrar. Usa Registrar aporte o vincula una transacción de ahorro para ver cuánto has avanzado.'},
   {section: 'share', target: 'advisor', title: 'Comparte con tu asesor si lo necesitas',

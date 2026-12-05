@@ -2,6 +2,7 @@ import {cents, kinds, spendingTypes, localDate, dateLabel, numberLocales} from '
 import {summarizeSpendingTypes, transactionPayload} from './data.js';
 import {accountChoices, accountLabel, accountName, filterByAccount, globalName} from './accounts.js';
 import {categoryIcon} from './category-icons.js';
+import {loanParts} from './loans.js';
 
 export function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -560,14 +561,18 @@ async function openReceipts(ctx, item) {
 }
 
 function movementActions(ctx, item) {
+  const loan = item.loanPayment || (item.loan_principal != null ? item : null);
+  const breakdown = loan ? button('Ver desglose', () => dialog('Desglose de pago del préstamo', () =>
+    el('dl', {class: 'cash-breakdown'}, loanParts.map(([key, label]) => el('div', {}, [
+      el('dt', {}, label), el('dd', {}, ctx.money(loan['loan_' + key]))
+    ])))), {class: 'quiet'}) : null;
   if (item.kind === 'transfer') return ctx.client || !ctx.settings.detailed_accounts ? [] : [
     button('Editar', () => editTransfer(ctx, item), {class: 'quiet'}),
     deleteAction(ctx, 'account_transfers', item)
   ];
-  if (item.kind === 'debt_payment') return ctx.client ? [] : [
-    button('Editar', () => editPayment(ctx, item), {class: 'quiet'}), deleteAction(ctx, 'debt_movements', item)
-  ];
-  const actions = [];
+  if (item.kind === 'debt_payment') return loan ? [breakdown] : ctx.client ? [] : [
+    button('Editar', () => editPayment(ctx, item), {class: 'quiet'}), deleteAction(ctx, 'debt_movements', item)];
+  const actions = breakdown ? [breakdown] : [];
   if (ctx.access.receipts) actions.push(button('Recibos', () => openReceipts(ctx, item), {class: 'quiet'}));
   if (!ctx.client && !item.linked) actions.push(
     button('Editar', () => editMovement(ctx, item), {class: 'quiet'}),

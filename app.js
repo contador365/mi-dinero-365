@@ -157,7 +157,7 @@ function navigate(id, {fromGuide = false, keepFilters = false} = {}) {
   window.scrollTo({top: 0});
   if (state && !client && !['home', 'journal', 'share'].includes(id)
       && (state.detailYear === (id === 'movements' ? movementYear : null))
-      && !(id === 'plan' && plan === 'accounts')) render();
+      && !(id === 'plan' && ['accounts', 'debts'].includes(plan))) render();
   else void load();
 }
 
@@ -178,7 +178,7 @@ async function load({silent = false} = {}) {
     const year = section === 'home' && reportMode === 'year' ? reportYear : null;
     const detailYear = section === 'movements' ? movementYear : null;
     const account = await loadAccount(api, myId, chosen, month, section === 'share', year, section === 'home', detailYear,
-      section === 'plan' && plan === 'accounts');
+      section === 'plan' && plan === 'accounts', section === 'plan' && plan === 'debts');
     if (current !== generation) return;
     if (chosen && !account.client) message('Esta autorización ya no está activa.');
     client = account.client;
@@ -245,7 +245,7 @@ function render() {
     setPlan(id) {
       if (!guide.matches(section, id)) guide.stop();
       plan = id;
-      if (id === 'accounts') void load();
+      if (['accounts', 'debts'].includes(id)) void load();
       else render();
     },
     setMonth(value) {

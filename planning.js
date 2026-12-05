@@ -3,6 +3,8 @@ import {permissions, currentGrant} from './data.js';
 import {openReflections} from './reflections.js';
 import {accountKinds, globalName} from './accounts.js';
 import {categoryIcon, categoryIconOptions} from './category-icons.js';
+import {loanTypes} from './loans.js';
+import {loanPanel, setupLoan} from './loan-screens.js';
 import {el, button, field, input, amount, select, empty, muted, heading, form, period, row, list,
   section, dialog, edit, deleteAction, editMovement, editPayment, editTransfer, editCashOpening, categoryLabel} from './screens.js';
 
@@ -93,12 +95,17 @@ function debts(ctx) {
     ctx.client ? null : button('Nueva deuda', () => debtEdit(ctx), {class: 'primary', 'data-guide': 'new-debt'}),
     list(ctx.debts.map(item => {
       const credit = Number(item.balance) < 0;
+      const plan = ctx.loanPlans.find(entry => entry.id === item.id);
       const detail = 'Balance inicial ' + ctx.money(item.principal) + ' · pagado ' + ctx.money(item.paid);
-      return row(item.name, detail, (credit ? 'A favor ' : 'Pendiente ') + ctx.money(Math.abs(item.balance)), ctx.client ? [] : [
-        item.status === 'active' ? button('Registrar compra', () => editMovement(ctx, {}, {debt: item.id}), {class: 'quiet'}) : null,
-        button('Registrar pago', () => editPayment(ctx, {}, item.id), {class: 'quiet'}),
+      const summary = row(item.name, detail, (credit ? 'A favor ' : 'Pendiente ') + ctx.money(Math.abs(item.balance)), ctx.client ? [] : [
+        item.status === 'active' && !plan ? button('Registrar compra', () => editMovement(ctx, {}, {debt: item.id}), {class: 'quiet'}) : null,
+        !plan ? button('Registrar pago', () => editPayment(ctx, {}, item.id), {class: 'quiet'}) : null,
+        !plan && item.status === 'active' && loanTypes.has(item.debt_type)
+          ? button('Activar plan de pagos', () => setupLoan(ctx, item), {class: 'quiet'}) : null,
         button('Editar', () => debtEdit(ctx, item), {class: 'quiet'})
       ].filter(Boolean));
+      if (plan) summary.append(loanPanel(ctx, item, plan));
+      return summary;
     }), 'Aún no hay deudas registradas.')
   ]);
 }
