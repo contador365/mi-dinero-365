@@ -56,7 +56,7 @@ function form(fields, label, submit, report) {
   return form;
 }
 
-export function authScreen({email, codeSent, send, verify, change, report, install, passkey}) {
+export function authScreen({email, codeSent, send, verify, change, report, install, passkey, usedPasskey}) {
   const authForm = codeSent
     ? form([field('Código de verificación', input('token', '', {
       id: 'otp-code', inputmode: 'numeric', autocomplete: 'one-time-code',
@@ -65,6 +65,16 @@ export function authScreen({email, codeSent, send, verify, change, report, insta
     : form([field('Correo electrónico', input('email', email, {
       id: 'email', type: 'email', autocomplete: 'email', placeholder: 'tu@correo.com', required: true
     }))], 'Enviarme un código', ({email: address}) => send(address.trim()), report);
+  const passkeyButton = !codeSent && passkey ? button(
+    usedPasskey ? 'Entrar con llave de acceso' : 'Ya tengo una llave de acceso', async event => {
+      if (authForm.querySelector('[type="submit"]').disabled) return;
+      const target = event.currentTarget;
+      target.disabled = true;
+      authForm.inert = true;
+      try { await passkey(); }
+      catch (error) { report(error); }
+      finally { authForm.inert = false; target.disabled = false; }
+    }, {class: usedPasskey ? 'primary' : 'quiet'}) : null;
   return el('div', {class: 'welcome'}, [
     el('section', {class: 'welcome-hero'}, [
       el('div', {class: 'rings', 'aria-hidden': 'true'}, [el('i'), el('i'), el('i')]),
@@ -76,17 +86,13 @@ export function authScreen({email, codeSent, send, verify, change, report, insta
     ]),
     el('section', {class: 'welcome-auth'}, [
       el('h2', {}, codeSent ? 'Verifica tu correo' : 'Entra a tu cuenta'),
-      !codeSent && passkey ? button('Entrar con llave de acceso', async event => {
-        if (authForm.querySelector('[type="submit"]').disabled) return;
-        const target = event.currentTarget;
-        target.disabled = true;
-        authForm.inert = true;
-        try { await passkey(); }
-        catch (error) { report(error); }
-        finally { authForm.inert = false; target.disabled = false; }
-      }, {class: 'primary'}) : null,
-      muted(codeSent ? 'Enviamos un código a ' + email + '.' : 'Usa tu correo para recibir un código o crear una cuenta.'),
+      usedPasskey ? passkeyButton : null,
+      muted(codeSent ? 'Enviamos un código a ' + email + '.'
+        : usedPasskey ? 'También puedes entrar con un código por correo.'
+          : passkey ? 'Entra con tu correo y el código que te enviemos. Después podrás activar una llave de acceso.'
+            : 'Entra con tu correo y el código que te enviemos.'),
       authForm,
+      !usedPasskey ? passkeyButton : null,
       codeSent ? el('div', {class: 'actions'}, [
         button('Cambiar correo', change, {class: 'quiet'}),
         button('Reenviar código', async event => {
@@ -347,7 +353,13 @@ export function dashboard(ctx) {
     label: monthName.format(new Date(row.month + '-01T00:00:00Z'))})) : [summary];
   return el('div', {class: 'flow report'}, [
     heading(ctx.client ? 'Resumen compartido' : 'Tu resumen', null, reportControls(ctx)),
-    ctx.openPasskey ? el('div', {class: 'actions'}, [
+    ctx.openPasskey && ctx.offerPasskeySetup ? section('Entra más rápido la próxima vez', [
+      muted('Guarda una llave de acceso en este equipo. Si tu iPhone tiene Face ID, podrás usarlo para entrar.'),
+      el('div', {class: 'actions'}, [
+        button('Activar llave de acceso', ctx.openPasskey, {class: 'primary'}),
+        button('Ahora no', ctx.dismissPasskeySetup, {class: 'quiet'})
+      ])
+    ]) : ctx.openPasskey ? el('div', {class: 'actions'}, [
       button('Activar llave de acceso', ctx.openPasskey, {class: 'quiet'})
     ]) : null,
     ctx.client ? muted('Consulta al titular sobre la moneda de estos cantidades.') : null,

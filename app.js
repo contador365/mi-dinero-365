@@ -42,6 +42,16 @@ let offerGuide = false;
 let journalDay = '';
 let restoring = true;
 const passkeysAvailable = supportsPasskeys();
+const passkeyPreference = 'mi-dinero-365:llave-usada';
+let usedPasskey = false;
+let offerPasskeySetup = false;
+try { usedPasskey = localStorage.getItem(passkeyPreference) === '1'; } catch { /* Storage can be disabled. */ }
+
+function rememberPasskey() {
+  usedPasskey = true;
+  offerPasskeySetup = false;
+  try { localStorage.setItem(passkeyPreference, '1'); } catch { /* The sign-in still works. */ }
+}
 const guide = createGuide({
   goTo(step) {
     if (step.plan) plan = step.plan;
@@ -75,6 +85,7 @@ function message(text) {
 async function exit() {
   guide.stop();
   offerGuide = false;
+  offerPasskeySetup = false;
   generation++;
   state = null;
   user = undefined;
@@ -113,9 +124,10 @@ function renderAuth() {
   guideButton.hidden = true;
   app.className = 'auth-layout';
   app.replaceChildren(authScreen({
-    email, codeSent, report,
+    email, codeSent, report, usedPasskey,
     passkey: passkeysAvailable ? async () => {
       user = await api.signInWithPasskey();
+      rememberPasskey();
       offerGuide = true;
       message('');
       await load();
@@ -131,6 +143,7 @@ function renderAuth() {
     async verify(token) {
       user = await api.verify(email, token);
       offerGuide = true;
+      offerPasskeySetup = passkeysAvailable && !usedPasskey;
       message('');
       await load();
     },
@@ -148,7 +161,9 @@ function openPasskey() {
     muted('Guarda una llave para entrar con Face ID u otro método de desbloqueo de tu equipo. Todavía podrás usar el código por correo.')
   ], 'Guardar llave de acceso', async () => {
     await api.registerPasskey();
+    rememberPasskey();
     close();
+    if (state) render();
     message('Llave guardada. Ya puedes usarla para entrar.');
   }, report));
 }
@@ -224,7 +239,11 @@ function render() {
   const context = {
     ...state, api, user, month, plan, client, reportMode, reportYear, report, message, load, navigate,
     movementYear, movementFilter, movementFromSummary, movementAccount,
-    openGuide, openPasskey: passkeysAvailable && !client ? openPasskey : null,
+    openGuide, openPasskey: passkeysAvailable && !client ? openPasskey : null, offerPasskeySetup,
+    dismissPasskeySetup() {
+      offerPasskeySetup = false;
+      render();
+    },
     openTransactions(filter) {
       movementYear = reportMode === 'year' ? reportYear : null;
       movementFilter = filter;
@@ -355,5 +374,38 @@ async function initialize() {
 }
 
 void initialize();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+
+async function watchAppUpdates() {
+  if (!('serviceWorker' in navigator)) return;
+  const workers = navigator.serviceWorker;
+  const banner = document.querySelector('#app-update');
+  const reload = document.querySelector('#reload-update');
+  let controller = workers.controller;
+  workers.addEventListener('controllerchange', () => {
+    const next = workers.controller;
+    if (controller && next && next !== controller && banner) banner.hidden = false;
+    if (next) controller = next;
+  });
+  reload?.addEventListener('click', () => {
+    reload.disabled = true;
+    window.location.reload();
+  });
+
+  const registration = await workers.register('./sw.js', {updateViaCache: 'none'});
+  let previousCheck = 0;
+  function check() {
+    if (document.hidden || !navigator.onLine || Date.now() - previousCheck < 30000) return;
+    previousCheck = Date.now();
+    void registration.update().catch(() => {});
+  }
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('pageshow', check);
+  window.addEventListener('online', () => {
+    previousCheck = 0;
+    check();
+  });
+  check();
+}
+
+void watchAppUpdates().catch(() => {});
 
