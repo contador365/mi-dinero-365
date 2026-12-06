@@ -302,7 +302,7 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
   const kinds = new Map(moneyAccounts.map(row => [row.id, row.kind]));
   const summary = summarize(tx, debtMoves, linkedPayments, kinds, transfers);
   const opening = cashOpenings[0] || null;
-  const accountBalances = includeBalances && !client && ownSettings.detailed_accounts
+  const accountBalances = includeBalances && !client
     ? await loadBalances(api, owned, opening, kinds) : null;
   const cash = includeCash && access.transactions && access.debts ? await loadCashReport(api, owned,
     opening, annual?.monthlyFlow || [{month, ...summary}], linkedPayments, kinds) : undefined;

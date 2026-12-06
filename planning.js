@@ -59,11 +59,46 @@ const goalEdit = (ctx, item = {}) => edit(ctx, item.id ? 'Editar meta' : 'Nueva 
   field('Fecha objetivo', input('target_date', item.target_date || '', {type: 'date'}))
 ], 'savings_goals', item.id, data => ({...data, name: data.name.trim(), target_date: data.target_date || null}));
 
+function chartRow(label, amountLabel, value, max, note, negative = false) {
+  return el('li', {class: 'plan-chart-row' + (negative ? ' plan-chart-negative' : '')}, [
+    el('div', {class: 'plan-chart-label'}, [el('strong', {}, label), el('span', {}, amountLabel)]),
+    el('meter', {min: 0, max, value, 'aria-hidden': 'true'}),
+    note ? muted(note) : null
+  ]);
+}
+
+function planTotal(ctx, label, cents) {
+  return el('p', {class: 'plan-total' + (cents < 0 ? ' plan-chart-negative' : '')},
+    [label + ' ', el('strong', {}, ctx.money(cents / 100))]);
+}
+
+function goalsOverview(ctx) {
+  const items = ctx.goals.filter(goal => goal.status !== 'cancelled').map(goal => ({
+    ...goal, savedCents: Math.round(Number(goal.saved) * 100), targetCents: Math.round(Number(goal.target) * 100)
+  }));
+  if (!items.length) return null;
+  const totals = items.reduce(({saved, target, remaining}, item) => ({
+    saved: saved + item.savedCents, target: target + item.targetCents,
+    remaining: remaining + Math.max(0, item.targetCents - item.savedCents)
+  }), {saved: 0, target: 0, remaining: 0});
+  return el('div', {class: 'plan-overview', role: 'region', 'aria-label': 'Panorama de metas'}, [
+    planTotal(ctx, 'Total ahorrado en metas', totals.saved),
+    muted('Objetivo combinado ' + ctx.money(totals.target / 100) + ' · Falta por ahorrar ' + ctx.money(totals.remaining / 100)),
+    el('ul', {class: 'rows'}, items.map(item => chartRow(
+      item.name, ctx.money(item.saved) + ' de ' + ctx.money(item.target),
+      Math.min(item.savedCents, item.targetCents), item.targetCents,
+      item.savedCents >= item.targetCents ? 'Objetivo alcanzado'
+        : (item.due_on ? 'Fecha objetivo ' + dateLabel(item.due_on) : '')
+    )))
+  ]);
+}
+
 function goals(ctx) {
   return section('Metas de ahorro', [
     muted(ctx.client ? 'El progreso incluye los aportes visibles para tu cuenta.'
       : 'Vincula una transacción de ahorro a la meta para sumar un aporte.'),
     ctx.client ? null : button('Nueva meta', () => goalEdit(ctx), {class: 'primary', 'data-guide': 'new-goal'}),
+    !ctx.client ? goalsOverview(ctx) : null,
     list(ctx.goals.map(item => {
       const progress = Math.min(100, Math.max(0, Math.floor(Number(item.progress_percentage))));
       return row([
@@ -100,18 +135,15 @@ const debtShare = new Intl.NumberFormat(numberLocales, {style: 'percent', maximu
 function debtOverview(ctx, outstanding) {
   const total = outstanding.reduce((sum, debt) => sum + debt.balanceCents, 0);
   const dates = outstanding.map(debt => debt.snapshot?.projection.payoff).filter(Boolean).sort();
-  return el('div', {class: 'debt-overview', role: 'region', 'aria-label': 'Panorama de deudas'}, [
-    el('p', {class: 'debt-total'}, ['Total pendiente ', el('strong', {}, ctx.money(total / 100))]),
+  return el('div', {class: 'plan-overview', role: 'region', 'aria-label': 'Panorama de deudas'}, [
+    planTotal(ctx, 'Total pendiente', total),
     total && dates.length === outstanding.length ? muted('Fecha estimada para saldar todas ' + dateLabel(dates.at(-1))) : null,
     total ? el('ul', {class: 'rows'}, [...outstanding].sort((a, b) => b.balanceCents - a.balanceCents).map(debt => {
       const date = debt.snapshot?.projection.payoff;
-      return el('li', {class: 'debt-chart-row'}, [
-        el('div', {class: 'debt-chart-label'}, [el('strong', {}, debt.name), el('span', {}, ctx.money(debt.balance))]),
-        el('meter', {min: 0, max: total, value: debt.balanceCents, 'aria-hidden': 'true'}),
-        muted(debtShare.format(debt.balanceCents / total) + ' del total · ' + (date
+      return chartRow(debt.name, ctx.money(debt.balance), debt.balanceCents, total,
+        debtShare.format(debt.balanceCents / total) + ' del total · ' + (date
           ? 'Liquidación estimada ' + dateLabel(date)
-          : debt.snapshot ? 'Liquidación sin estimado con el pago actual' : 'Sin fecha estimada'))
-      ]);
+          : debt.snapshot ? 'Liquidación sin estimado con el pago actual' : 'Sin fecha estimada'));
     })) : muted('Tus deudas registradas están saldadas.')
   ]);
 }
@@ -232,6 +264,31 @@ function deleteAccount(ctx, account) {
   }, ctx.report));
 }
 
+function accountsOverview(ctx, active, balance) {
+  if (!ctx.accountBalances) return null;
+  if (ctx.cashOpening?.start_month > localDate()) {
+    return muted('El balance inicial empieza el ' + dateLabel(ctx.cashOpening.start_month) + '.');
+  }
+  const total = ctx.moneyAccounts.reduce((sum, account) => sum + balance(account.id), balance(null));
+  const savings = ctx.moneyAccounts.reduce((sum, account) => sum + (account.kind === 'savings' ? balance(account.id) : 0), 0);
+  const liquid = total - savings;
+  const entries = active ? [
+    {name: globalName, amount: balance(null)},
+    ...ctx.moneyAccounts.filter(account => !account.archived || balance(account.id) !== 0)
+      .map(account => ({name: account.name, amount: balance(account.id), note: account.archived ? 'Archivada' : accountKinds[account.kind]}))
+  ] : [];
+  const scale = entries.reduce((max, entry) => Math.max(max, Math.abs(entry.amount)), 1);
+  return el('div', {class: 'plan-overview', role: 'region', 'aria-label': 'Panorama de cuentas'}, [
+    planTotal(ctx, ctx.cashOpening
+      ? (active ? 'Balance total de cuentas' : 'Dinero disponible')
+      : (active ? 'Cambio neto de cuentas' : 'Cambio neto del dinero disponible'), active ? total : liquid),
+    active && ctx.cashOpening ? muted('Dinero disponible ' + ctx.money(liquid / 100) + ' · Ahorros en cuentas ' + ctx.money(savings / 100)) : null,
+    !ctx.cashOpening ? muted('Configura el balance inicial para ver cuánto dinero tienes disponible.') : null,
+    active ? el('ul', {class: 'rows'}, entries.map(({name, amount, note}) =>
+      chartRow(name, ctx.money(amount / 100), Math.abs(amount), scale, note, amount < 0))) : null
+  ]);
+}
+
 function accounts(ctx) {
   const active = ctx.settings.detailed_accounts;
   const toggle = button(active ? 'Usar modo sencillo' : 'Activar cuentas detalladas', async event => {
@@ -246,11 +303,13 @@ function accounts(ctx) {
       control.disabled = false;
     }
   }, {class: 'primary'});
-  const balance = account => ctx.money((ctx.accountBalances?.get(account) ?? 0) / 100);
+  const balance = account => ctx.accountBalances?.get(account) ?? 0;
+  const balanceStarted = !ctx.cashOpening || ctx.cashOpening.start_month <= localDate();
+  const shownBalance = account => balanceStarted ? ctx.money(balance(account) / 100) : null;
   const current = ctx.moneyAccounts.filter(account => !account.archived);
   const archived = ctx.moneyAccounts.filter(account => account.archived);
   function accountRow(account) {
-    return row(account.name, accountKinds[account.kind] + (account.archived ? ' · Archivada' : ''), balance(account.id), [
+    return row(account.name, accountKinds[account.kind] + (account.archived ? ' · Archivada' : ''), shownBalance(account.id), [
       button('Ver transacciones', () => ctx.openAccount(account.id), {class: 'quiet'}),
       !account.archived ? button('Editar nombre', () => accountEdit(ctx, account), {class: 'quiet'}) : null,
       !account.archived && ctx.cashOpening ? button('Asignar balance inicial', () => editTransfer(ctx, {}, account), {class: 'quiet'}) : null,
@@ -267,12 +326,14 @@ function accounts(ctx) {
         () => editCashOpening(ctx), {class: 'quiet'}),
       active ? button('Guía de cuentas', ctx.openGuide, {class: 'quiet'}) : null
     ]),
+    accountsOverview(ctx, active, balance),
     active ? el('div', {class: 'actions', 'data-guide': 'account-setup'}, [
       button('Nueva cuenta', () => accountEdit(ctx), {class: 'quiet'}),
       current.length ? button('Transferir', () => editTransfer(ctx), {class: 'quiet'}) : null
     ]) : null,
     active ? el('ul', {class: 'rows'}, [
-      row(globalName, ctx.cashOpening ? 'Balance al día de hoy' : 'Cambio neto · Balance inicial pendiente', balance(null),
+      row(globalName, ctx.cashOpening ? (balanceStarted ? 'Balance al día de hoy' : 'Balance inicial programado')
+        : 'Cambio neto · Balance inicial pendiente', shownBalance(null),
         [button('Ver transacciones', () => ctx.openAccount('global'), {class: 'quiet'})]),
       ...current.map(accountRow)
     ]) : null,
@@ -286,8 +347,8 @@ function accounts(ctx) {
 }
 
 const plans = [
-  ['budgets', 'Presupuestos', budgets], ['savings', 'Metas', goals],
-  ['debts', 'Deudas', debts], ['categories', 'Categorías', categories], ['accounts', 'Cuentas', accounts]
+  ['accounts', 'Cuentas', accounts], ['categories', 'Categorías', categories],
+  ['debts', 'Deudas', debts], ['savings', 'Metas', goals], ['budgets', 'Presupuestos', budgets]
 ];
 
 export function planning(ctx) {

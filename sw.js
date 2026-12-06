@@ -1,5 +1,5 @@
 // Change the cache version whenever the published app files change.
-const cacheName = 'mi-dinero-365-static-v26';
+const cacheName = 'mi-dinero-365-static-v27';
 const scope = self.registration.scope;
 const prefix = 'mi-dinero-365-static-';
 const shell = ['./', './index.html', './styles.css', './app.js', './guide.js', './finance.js', './data.js', './accounts.js', './category-icons.js', './supabase.js', './passkeys.js',

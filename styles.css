@@ -117,15 +117,19 @@ a { color: var(--leaf); }
 .loan-plan .amortization-table tbody th { font-weight: 500; }
 .loan-plan .amortization-table tbody tr:nth-child(even) { background: #e8efe7; }
 .loan-plan details > .report-table-wrap { margin-top: .6rem; }
-.debt-overview, .debt-strategies {
+.plan-overview, .debt-strategies {
   width: 100%; min-width: 0; padding: .85rem; border: 1px solid var(--line); border-radius: .75rem;
 }
-.debt-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; }
-.debt-total strong { color: var(--green); font-size: 1.45rem; font-variant-numeric: tabular-nums; }
-.debt-chart-row { display: grid; gap: .15rem; padding: .55rem 0; }
-.debt-chart-row + .debt-chart-row { border-top: 1px solid var(--line); }
-.debt-chart-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .15rem .75rem; overflow-wrap: anywhere; }
-.debt-chart-row meter { display: block; width: 100%; height: .9rem; }
+.plan-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; }
+.plan-total strong { color: var(--green); font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.plan-chart-row { display: grid; gap: .15rem; padding: .55rem 0; }
+.plan-chart-row + .plan-chart-row { border-top: 1px solid var(--line); }
+.plan-chart-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .15rem .75rem; overflow-wrap: anywhere; }
+.plan-chart-label span { font-variant-numeric: tabular-nums; }
+.plan-chart-row meter { display: block; width: 100%; height: .9rem; }
+.plan-chart-negative strong, .plan-chart-negative .plan-chart-label span { color: var(--danger); }
+.plan-chart-negative meter::-webkit-meter-optimum-value { background: var(--danger); }
+.plan-chart-negative meter::-moz-meter-bar { background: var(--danger); }
 .debt-strategies summary { cursor: pointer; font-weight: 650; }
 .debt-strategies > :is(p, label, div) { margin-top: .6rem; }
 .debt-priority { padding-inline-start: 1.35rem; margin: .45rem 0; }
