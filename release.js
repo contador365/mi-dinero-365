@@ -1,2 +1,2 @@
 // Increase this number for each published release.
-globalThis.MD365_RELEASE = 28;
+globalThis.MD365_RELEASE = 29;

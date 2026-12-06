@@ -488,6 +488,10 @@ export function sharing(ctx) {
   return el('div', {class: 'flow'}, [
     heading('Acceso CPA', 'Administra quién puede consultar tu información.',
       button('Autorizar CPA', () => grantAccess(ctx), {class: 'primary', disabled: !hasAdvisors, 'data-guide': 'advisor'})),
+    section('Consultas y ayuda', [
+      muted('Hazle una pregunta a tu CPA o pide ayuda con la app. Las respuestas llegan a la campanita.'),
+      button('Ver consultas CPA', () => ctx.openInbox(), {class: 'quiet'})
+    ]),
     hasAdvisors ? null : empty('Aún no hay otro asesor activo en el directorio.'),
     section('Mi nombre para el CPA', [
       myName ? el('strong', {}, myName) : muted('Agrega tu nombre para que el asesor pueda reconocer tu cuenta.'),

@@ -4,7 +4,7 @@ if (requested && requested !== String(self.MD365_RELEASE)) throw new Error('Rele
 const scope = self.registration.scope;
 const prefix = 'mi-dinero-365-static-';
 const cacheName = prefix + 'v' + self.MD365_RELEASE;
-const shell = ['./', './index.html', './styles.css', './app.js', './app.js?inicio=28', './release.js', './guide.js', './finance.js', './data.js', './accounts.js', './category-icons.js', './supabase.js', './passkeys.js',
+const shell = ['./', './index.html', './styles.css', './app.js', './app.js?inicio=28', './release.js', './guide.js', './finance.js', './data.js', './accounts.js', './category-icons.js', './supabase.js', './passkeys.js', './cpa-inbox.js',
   './screens.js', './planning.js', './loan-screens.js', './loans.js', './reflections.js', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-180.png']
   .map(path => new URL(path, scope).href);
 const allowed = new Set(shell);

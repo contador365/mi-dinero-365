@@ -41,6 +41,19 @@ a { color: var(--leaf); }
   padding: .5rem 1rem; background: var(--mint); border-bottom: 1px solid var(--line);
 }
 .app-update p { font-weight: 650; }
+.cpa-bell { position: relative; min-width: 2.4rem; }
+.cpa-bell-count {
+  position: absolute; top: 0; right: 0; min-width: 1rem; padding: .08rem .25rem;
+  border-radius: 99px; background: var(--green); color: white; font-size: .7rem; line-height: 1.1;
+}
+.cpa-messages { width: 100%; list-style: none; padding: 0; display: grid; gap: .55rem; margin: 0; }
+.cpa-messages li {
+  width: min(90%, 39rem); background: #f3f6f0; padding: .7rem .85rem;
+  border: 1px solid var(--line); border-radius: .75rem; overflow-wrap: anywhere;
+}
+.cpa-messages .cpa-mine { justify-self: end; background: var(--mint); }
+.cpa-messages small { display: block; color: var(--muted); margin-bottom: .2rem; }
+.cpa-messages p { white-space: pre-wrap; }
 .auth-layout { padding: clamp(1rem, 6vw, 5rem) 1rem; }
 .welcome {
   display: grid; grid-template-columns: 1.16fr 1fr; max-width: 980px; margin: 0 auto;

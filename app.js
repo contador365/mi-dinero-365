@@ -5,6 +5,7 @@ import {loadAccount} from './data.js';
 import {el, button, authScreen, dashboard, movements, dialog, form, muted} from './screens.js';
 import {supportsPasskeys} from './passkeys.js';
 import {planning, journal, sharing} from './planning.js';
+import {cpaInbox} from './cpa-inbox.js';
 
 import {createGuide} from './guide.js';
 
@@ -12,6 +13,8 @@ const api = createApi();
 const app = document.querySelector('#app');
 const logout = document.querySelector('#logout');
 const guideButton = document.querySelector('#guide');
+const inboxButton = document.querySelector('#cpa-bell');
+const inboxCount = document.querySelector('#cpa-bell-count');
 const notice = document.querySelector('#notice');
 const sections = [
   ['home', 'Resumen', '▦', dashboard],
@@ -24,7 +27,9 @@ const sections = [
 let user;
 let email = '';
 let codeSent = false;
-let section = 'home';
+let inboxEntry = location.hash === '#consultas' ? 'list' : '';
+let section = inboxEntry ? 'share' : 'home';
+let badgeRequest = 0;
 let plan = 'budgets';
 let month = localDate().slice(0, 7);
 let reportMode = 'month';
@@ -83,6 +88,33 @@ function message(text) {
   if (text) timer = setTimeout(() => { notice.hidden = true; }, 6500);
 }
 
+async function refreshInboxBadge() {
+  if (!user) return;
+  const request = ++badgeRequest;
+  const own = user.id;
+  try {
+    const count = Number(await api.rpc('md365_cpa_unread', {}));
+    if (own !== user?.id || request !== badgeRequest) return;
+    inboxCount.hidden = !(count > 0);
+    inboxCount.textContent = count > 99 ? '99+' : String(count);
+    inboxButton.setAttribute('aria-label', count > 0 ? 'Avisos CPA · ' + count + ' sin leer' : 'Avisos CPA');
+  } catch { /* The inbox can be retried independently of the financial data. */ }
+}
+
+function openInbox(entry = 'list') {
+  if (!user) return;
+  guide.stop();
+  const wasShared = Boolean(client);
+  inboxEntry = entry;
+  client = '';
+  section = 'share';
+  window.scrollTo({top: 0});
+  if (state && !wasShared) render();
+  else void load();
+}
+
+inboxButton.addEventListener('click', () => openInbox('unread'));
+
 async function exit() {
   guide.stop();
   offerGuide = false;
@@ -102,6 +134,9 @@ async function exit() {
   movementFromSummary = false;
   focusMovementHeading = false;
   section = 'home';
+  inboxEntry = '';
+  inboxCount.hidden = true;
+  inboxButton.setAttribute('aria-label', 'Avisos CPA');
   plan = 'budgets';
   app.replaceChildren();
   renderAuth();
@@ -123,6 +158,7 @@ function report(error) {
 function renderAuth() {
   logout.hidden = true;
   guideButton.hidden = true;
+  inboxButton.hidden = true;
   app.className = 'auth-layout';
   app.replaceChildren(authScreen({
     email, codeSent, report, usedPasskey,
@@ -172,6 +208,7 @@ function openPasskey() {
 function skeleton(content) {
   logout.hidden = false;
   guideButton.hidden = Boolean(client);
+  inboxButton.hidden = false;
   app.className = 'app-layout';
   const nav = el('nav', {class: 'navigation', 'aria-label': 'Secciones'}, sections.map(([id, name, icon]) =>
     button([el('span', {'aria-hidden': 'true'}, icon), name], () => navigate(id), {
@@ -181,6 +218,10 @@ function skeleton(content) {
 }
 
 function navigate(id, {fromGuide = false, keepFilters = false} = {}) {
+  inboxEntry = '';
+  if (location.hash === '#consultas') {
+    history.replaceState(null, '', location.pathname + location.search);
+  }
   if (id === 'movements' && !keepFilters && (section !== 'movements' || fromGuide)) {
     movementYear = null;
     movementFilter = 'all';
@@ -219,6 +260,7 @@ async function load({silent = false} = {}) {
     client = account.client;
     state = account;
     render();
+    void refreshInboxBadge();
   } catch (error) {
     if (current !== generation) return;
     state = null;
@@ -241,6 +283,8 @@ function render() {
     ...state, api, user, month, plan, client, reportMode, reportYear, report, message, load, navigate,
     movementYear, movementFilter, movementFromSummary, movementAccount,
     openGuide, openPasskey: passkeysAvailable && !client ? openPasskey : null, offerPasskeySetup,
+    openInbox, inboxEntry, refreshInboxBadge,
+    closeInbox() { navigate('share'); },
     dismissPasskeySetup() {
       offerPasskeySetup = false;
       render();
@@ -305,7 +349,7 @@ function render() {
     }
   };
   const selected = sections.find(([id]) => id === section);
-  const child = selected[3](context);
+  const child = section === 'share' && inboxEntry ? cpaInbox(context) : selected[3](context);
   const alias = state.alias;
   skeleton(el('section', {class: 'content'}, [
     client ? el('aside', {class: 'access-banner'}, [
@@ -336,12 +380,21 @@ window.addEventListener('pagehide', () => {
 window.addEventListener('pageshow', event => {
   if (event.persisted && user) void load();
 });
+window.addEventListener('hashchange', () => {
+  if (location.hash !== '#consultas') return;
+  if (user) openInbox();
+  else {
+    inboxEntry = 'list';
+    section = 'share';
+  }
+});
 function refreshJournalDay() {
   if (section === 'journal' && state && journalDay !== localDate()) render();
 }
 
 document.addEventListener('visibilitychange', () => {
   if (!user) return;
+  if (!document.hidden) void refreshInboxBadge();
   if (!client) {
     if (!document.hidden) refreshJournalDay();
     return;
@@ -356,6 +409,7 @@ document.addEventListener('visibilitychange', () => {
 });
 setInterval(() => {
   if (!user || document.hidden || !state) return;
+  if (!client) void refreshInboxBadge();
   if (client) void load({silent: true});
   else refreshJournalDay();
 }, 30000);
