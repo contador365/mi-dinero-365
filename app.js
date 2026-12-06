@@ -1,3 +1,4 @@
+import './release.js';
 import {createApi} from './supabase.js';
 import {localDate, moneyFormatter} from './finance.js';
 import {loadAccount} from './data.js';
@@ -375,37 +376,89 @@ async function initialize() {
 
 void initialize();
 
-async function watchAppUpdates() {
+function watchAppUpdates() {
   if (!('serviceWorker' in navigator)) return;
   const workers = navigator.serviceWorker;
+  const current = globalThis.MD365_RELEASE;
   const banner = document.querySelector('#app-update');
   const reload = document.querySelector('#reload-update');
-  let controller = workers.controller;
-  workers.addEventListener('controllerchange', () => {
-    const next = workers.controller;
-    if (controller && next && next !== controller && banner) banner.hidden = false;
-    if (next) controller = next;
-  });
-  reload?.addEventListener('click', () => {
-    reload.disabled = true;
-    window.location.reload();
-  });
-
-  const registration = await workers.register('./sw.js', {updateViaCache: 'none'});
+  const checkButton = document.querySelector('#check-update');
+  if (!banner || !reload || !checkButton) return;
+  let newer = 0;
   let previousCheck = 0;
-  function check() {
-    if (document.hidden || !navigator.onLine || Date.now() - previousCheck < 30000) return;
-    previousCheck = Date.now();
-    void registration.update().catch(() => {});
+  let checking;
+
+  const register = version => workers.register('./sw.js?release=' + version, {updateViaCache: 'none'});
+  const controls = version => workers.controller &&
+    new URL(workers.controller.scriptURL).searchParams.get('release') === String(version);
+
+  async function publishedRelease() {
+    const url = new URL('./release.js', import.meta.url);
+    url.searchParams.set('check', Date.now());
+    const response = await fetch(url, {cache: 'no-store', credentials: 'omit'});
+    const version = response.ok && (await response.text()).match(/^globalThis\.MD365_RELEASE = (\d+);$/m);
+    if (!version) throw new Error('No se pudo verificar la versión publicada.');
+    return Number(version[1]);
   }
-  document.addEventListener('visibilitychange', check);
-  window.addEventListener('pageshow', check);
+
+  async function check(manual = false) {
+    if (!manual && (document.hidden || !navigator.onLine || Date.now() - previousCheck < 30000)) return;
+    previousCheck = Date.now();
+    checking ??= publishedRelease().finally(() => { checking = undefined; });
+    try {
+      const latest = await checking;
+      newer = latest > current ? latest : 0;
+      banner.hidden = !newer;
+      if (!newer && manual) message('Ya tienes la versión más reciente.');
+      if (!workers.controller && !newer) await register(current);
+    } catch {
+      if (manual) message('No pudimos buscar una actualización. Comprueba tu conexión y vuelve a intentar.');
+    }
+  }
+
+  function waitForVersion(version) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        workers.removeEventListener('controllerchange', ready);
+        reject(new Error('La versión todavía se está preparando.'));
+      }, 15000);
+      function ready() {
+        if (!controls(version)) return;
+        workers.removeEventListener('controllerchange', ready);
+        clearTimeout(timer);
+        resolve();
+      }
+      workers.addEventListener('controllerchange', ready);
+      ready();
+    });
+  }
+
+  checkButton.hidden = false;
+  checkButton.addEventListener('click', () => { void check(true); });
+  reload.addEventListener('click', async () => {
+    const target = newer;
+    if (!target) return;
+    reload.disabled = true;
+    reload.textContent = 'Actualizando…';
+    try {
+      if (!controls(target)) await register(target);
+      await waitForVersion(target);
+      window.location.reload();
+    } catch {
+      reload.disabled = false;
+      reload.textContent = 'Actualizar ahora';
+      message('La versión nueva todavía no se pudo instalar. Intenta otra vez en unos segundos.');
+    }
+  });
+  document.addEventListener('visibilitychange', () => { void check(); });
+  window.addEventListener('pageshow', () => { void check(); });
   window.addEventListener('online', () => {
     previousCheck = 0;
-    check();
+    void check();
   });
-  check();
+  setInterval(() => { void check(); }, 60000);
+  void check();
 }
 
-void watchAppUpdates().catch(() => {});
+watchAppUpdates();
 

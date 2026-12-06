@@ -12,7 +12,7 @@
   <link rel="icon" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" href="./icons/apple-180.png">
   <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?inicio=28"></script>
 </head>
 <body>
   <header class="top">
@@ -25,6 +25,13 @@
       <button type="button" id="logout" class="quiet" hidden>Cerrar sesión</button>
     </div>
   </header>
+  <div class="app-version-tools">
+    <button type="button" id="check-update" class="quiet" hidden>Buscar actualización</button>
+  </div>
+  <aside id="app-update" class="app-update" aria-label="Actualización de la app" hidden>
+    <p role="status">Hay una versión nueva.</p>
+    <button type="button" id="reload-update" class="primary">Actualizar ahora</button>
+  </aside>
   <main id="app"></main>
   <p id="notice" role="status" aria-live="polite" hidden></p>
   <noscript>Activa JavaScript para usar Mi Dinero 365.</noscript>
