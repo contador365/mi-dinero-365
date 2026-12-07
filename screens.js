@@ -309,8 +309,9 @@ function cashBalanceOptions(ctx, annual, report) {
   const appearance = value => value < 0 ? 'balance report-negative' : 'balance';
   const actualCard = metric(ctx, ending === null ? (annual ? 'Movimiento neto del año' : 'Movimiento neto del mes')
     : 'Balance final disponible', actual, appearance(actual));
+  const projectedStyle = 'balance cash-projection' + (projected < 0 ? ' cash-projection-shortfall' : '');
   const projectedCard = metric(ctx, ending === null ? 'Movimiento neto si cubres los cargos'
-    : 'Dinero disponible si pagas los cargos de la tarjeta', projected, appearance(projected));
+    : 'Dinero disponible si pagas los cargos de la tarjeta', projected, projectedStyle);
   const comparison = el('div', {class: 'cash-options-view', hidden: true}, [
     projectedCard,
     cardPayment.charges > 0 ? muted('Cargos a tarjetas ' + ctx.money(cardPayment.charges)

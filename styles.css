@@ -228,6 +228,9 @@ dialog::backdrop { background: #102d24a0; }
 .metric-note { font-size: .9rem; line-height: 1.4; margin: 0; }
 .metric.balance.report-negative { background: #8e2c35; color: #fff; }
 .metric.balance.report-negative span { color: #ffe9ec; }
+.metric.balance.cash-projection { background: #ffe8a3; color: #3f2b05; }
+.metric.balance.cash-projection span { color: #654705; }
+.metric.balance.cash-projection-shortfall strong { color: #8e2c35; }
 .report-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .report-totals .metric.report-credit { grid-column: 1 / -1; background: #fff1bf; border-color: #e3bd4e; color: #412a0c; }
 .report-credit span { color: #66440b; }
