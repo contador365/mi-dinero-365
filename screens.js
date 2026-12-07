@@ -302,6 +302,54 @@ function editCashOpening(ctx, opening = ctx.cashOpening) {
   }, 'Balance inicial guardado.');
 }
 
+function cashBalanceOptions(ctx, annual, report) {
+  const {ending, movement, cardPayment} = report;
+  const actual = ending ?? movement.cash_balance;
+  const projected = (Math.round(actual * 100) - Math.round(cardPayment.remaining * 100)) / 100;
+  const appearance = value => value < 0 ? 'balance report-negative' : 'balance';
+  const actualCard = metric(ctx, ending === null ? (annual ? 'Movimiento neto del año' : 'Movimiento neto del mes')
+    : 'Balance final disponible', actual, appearance(actual));
+  const projectedCard = metric(ctx, ending === null ? 'Movimiento neto si cubres los cargos'
+    : 'Dinero disponible si pagas los cargos de la tarjeta', projected, appearance(projected));
+  const comparison = el('div', {class: 'cash-options-view', hidden: true}, [
+    projectedCard,
+    cardPayment.charges > 0 ? muted('Cargos a tarjetas ' + ctx.money(cardPayment.charges)
+      + ' · Cubiertos por pagos ya registrados ' + ctx.money(cardPayment.covered)
+      + ' · Pago adicional estimado ' + ctx.money(cardPayment.remaining) + '.') : muted('No hay cargos a tarjetas en este período.'),
+    muted('Si haces ese pago adicional, los cargos registrados en este período quedarían cubiertos.')
+  ]);
+  const view = el('div', {class: 'cash-options-view', 'aria-live': 'polite'}, [actualCard, comparison]);
+  let scenario = false;
+  const currentChoice = button('Balance disponible', () => selectView(false), {'aria-pressed': 'true'});
+  const cardChoice = button('Si pago las tarjetas', () => selectView(true), {'aria-pressed': 'false'});
+  function selectView(showScenario) {
+    scenario = showScenario;
+    actualCard.hidden = scenario;
+    comparison.hidden = !scenario;
+    currentChoice.setAttribute('aria-pressed', String(!scenario));
+    cardChoice.setAttribute('aria-pressed', String(scenario));
+  }
+  let touch;
+  view.addEventListener('touchstart', event => {
+    const point = event.touches.length === 1 ? event.touches[0] : null;
+    touch = point ? {id: point.identifier, x: point.clientX, y: point.clientY} : null;
+  }, {passive: true});
+  view.addEventListener('touchcancel', () => { touch = null; });
+  view.addEventListener('touchend', event => {
+    if (!touch) return;
+    const point = Array.from(event.changedTouches).find(item => item.identifier === touch.id);
+    if (point) {
+      const horizontal = Math.abs(point.clientX - touch.x);
+      const vertical = Math.abs(point.clientY - touch.y);
+      if (horizontal >= 45 && horizontal > vertical * 1.25) selectView(!scenario);
+    }
+    touch = null;
+  }, {passive: true});
+  return el('div', {class: 'cash-options'}, [
+    el('div', {class: 'subnav', role: 'group', 'aria-label': 'Vista del balance'}, [currentChoice, cardChoice]), view
+  ]);
+}
+
 function cashReport(ctx, annual) {
   const report = ctx.cash;
   if (!report) return null;
@@ -328,8 +376,7 @@ function cashReport(ctx, annual) {
       .map(([label, value, sign]) => el('div', {}, [
         el('dt', {}, label), el('dd', {}, (value && sign ? sign + ' ' : '') + ctx.money(value))
       ]))) : null,
-    canShow ? metric(ctx, ending === null ? (annual ? 'Movimiento neto del año' : 'Movimiento neto del mes') : 'Balance final disponible',
-      ending ?? movement.cash_balance, (ending ?? movement.cash_balance) < 0 ? 'balance report-negative' : 'balance') : null,
+    canShow ? cashBalanceOptions(ctx, annual, report) : null,
     ending !== null ? muted('Este balance final será el balance inicial del próximo ' + (annual ? 'año.' : 'mes.')) : null,
     canShow ? muted('Una compra con tarjeta ya está en Gastos. Aquí se suma de vuelta porque el dinero sale cuando pagas la deuda.') : null
   ]);
