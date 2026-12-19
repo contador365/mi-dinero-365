@@ -201,6 +201,7 @@ export function createApi({url, key} = defaultConfig, request = globalThis.fetch
       const response = await authorized('/rest/v1/rpc/' + name, {
         method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(values)
       });
+      if (response.status === 204) return null;
       return response.json();
     },
     async uploadReceipt(path, file) {
