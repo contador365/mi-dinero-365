@@ -244,7 +244,6 @@ function budgetReport(ctx, report, summary, annual, usesPlannedIncome) {
   if (!ctx.access.budgets) return null;
   const actualVisible = ctx.access.transactions;
   const budgetBalance = Math.round((summary.income - report.actual) * 100) / 100;
-  const budgetBalance = Math.round((summary.income - report.actual) * 100) / 100;
   const amountLabel = value => value === null ? '—' : ctx.money(value);
   const table = report.rows.length ? el('div', {class: 'report-table-wrap', role: 'region',
     'aria-label': 'Presupuesto por categoría', tabindex: '0'}, el('table', {class: 'report-table'}, [
