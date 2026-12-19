@@ -210,31 +210,89 @@ export function compareIncomePlans(plans, transactions, canReadActual) {
     actual: months.size && actualCents !== null ? actualCents / 100 : null,
     variance: months.size && actualCents !== null ? (actualCents - expectedCents) / 100 : null};
 }
+function budgetLoanPayments(transactions, payments, links, rules, debts) {
+  const loans = new Set(debts.filter(debt => debt.debt_type !== 'credit_card').map(debt => debt.id));
+  const categories = new Map(rules.filter(rule => loans.has(rule.debt_id))
+    .map(rule => [rule.debt_id, rule.category]));
+  if (!categories.size) return [];
 
-async function loadAnnualReport(api, owned, access, year, links, accounts, debtRows, cashOpeningRows) {
+  const applied = [];
+  const record = (payment, amount) => {
+    const category = categories.get(payment.debt_id);
+    if (category && amount > 0) {
+      applied.push({transaction_type: 'expense', category, amount: (amount / 100).toFixed(2)});
+    }
+  };
+
+  for (const payment of payments) {
+    if (payment.movement_type === 'payment' && !payment.transaction_id && !payment.managed_purchase) {
+      record(payment, cents(String(payment.amount)));
+    }
+  }
+
+  const available = new Map(transactions
+    .filter(row => row.transaction_type === 'expense' && !row.charged_to_debt_id)
+    .map(row => [row.id, cents(String(row.amount))]));
+  for (const link of links) {
+    if (link.movement_type !== 'payment' || link.managed_purchase || !available.has(link.transaction_id)) continue;
+    const remaining = available.get(link.transaction_id);
+    const amount = Math.min(remaining, cents(String(link.amount)));
+    available.set(link.transaction_id, remaining - amount);
+    record(link, amount);
+  }
+  return applied;
+}
+
+async function loadAnnualReport(api, owned, access, year, links, accounts, debtRows, cashOpeningRows, loanRules) {
   const start = year + '-01-01';
   const end = (Number(year) + 1) + '-01-01';
-  const range = column => ({...owned, order: column + '.asc,id.asc',
-    and: '(' + column + '.gte.' + start + ',' + column + '.lt.' + end + ')'});
+  const range = column => ({
+    ...owned,
+    order: column + '.asc,id.asc',
+    and: '(' + column + '.gte.' + start + ',' + column + '.lt.' + end + ')'
+  });
+
   const [transactions, payments, budgets, inheritedLinks, incomePlans, moneyAccounts, debts, cashOpenings] = await Promise.all([
-    access.transactions ? api.list('transactions', {...range('transaction_date'),
-      select: 'id,transaction_date,transaction_type,category,amount,charged_to_debt_id,account_id'}) : [],
-    access.transactions && access.debts ? api.list('debt_movements', {...range('movement_date'),
-      select: 'id,movement_date,movement_type,amount,transaction_id,account_id,debt_id,loan_principal', movement_type: 'eq.payment'}) : [],
+    access.transactions ? api.list('transactions', {
+      ...range('transaction_date'),
+      select: 'id,transaction_date,transaction_type,category,amount,charged_to_debt_id,account_id'
+    }) : [],
+    access.transactions && access.debts ? api.list('debt_movements', {
+      ...range('movement_date'),
+      select: 'id,movement_date,movement_type,amount,transaction_id,account_id,debt_id,loan_principal,managed_purchase',
+      movement_type: 'eq.payment'
+    }) : [],
     access.budgets ? api.list('budgets', {...range('budget_month'), select: 'id,category,amount'}) : [],
     links,
-    access.budgets ? api.list('monthly_income_plans', {...range('budget_month'), select: 'id,budget_month,amount'}) : [], accounts,
-    debtRows, cashOpeningRows
+    access.budgets ? api.list('monthly_income_plans', {
+      ...range('budget_month'),
+      select: 'id,budget_month,amount'
+    }) : [],
+    accounts,
+    debtRows,
+    cashOpeningRows
   ]);
+
   const linkedPayments = linkedPaymentAmounts(inheritedLinks);
   const kinds = new Map(moneyAccounts.map(row => [row.id, row.kind]));
   const transfers = moneyAccounts.length ? await api.list('account_transfers', range('transfer_date')) : [];
   const incomePlanReport = compareIncomePlans(incomePlans, transactions, access.transactions);
   const plannedIncome = incomePlanReport.months === 12 ? incomePlanReport.expected : null;
-  return {incomePlanReport, summary: summarize(transactions, payments, linkedPayments, kinds, transfers),
+  const loanPayments = budgetLoanPayments(transactions, payments, inheritedLinks, loanRules, debts);
+
+  return {
+    incomePlanReport,
+    summary: summarize(transactions, payments, linkedPayments, kinds, transfers),
     monthlyFlow: yearFlow(year, transactions, payments, linkedPayments, kinds, transfers),
     cardPayment: cardPaymentPreview(transactions, payments, inheritedLinks, debts, cashOpenings[0]?.start_month),
-    budgetReport: budgetComparison(budgets.map(row => ({...row, budget_amount: row.amount})), transactions, access.transactions, linkedPayments, plannedIncome)};
+    budgetReport: budgetComparison(
+      budgets.map(row => ({...row, budget_amount: row.amount})),
+      [...transactions, ...loanPayments],
+      access.transactions,
+      linkedPayments,
+      plannedIncome
+    )
+  };
 }
 
 export function transactionPayload(values) {
@@ -315,6 +373,9 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
   const periodTransfers = Promise.resolve(accounts).then(rows =>
     rows.length ? api.list('account_transfers', transactionPeriod('transfer_date')) : []);
   const debtRows = access.debts ? api.list('debt_progress', {...owned, order: 'name.asc,id.asc'}) : [];
+  const budgetLoanLinksRequest = client ? Promise.resolve([]) : api.list('budget_loan_links', {
+    ...owned, select: 'category_key,category,debt_id', order: 'category_key.asc'
+  });
   const cashOpeningRows = (includeCash || includeBalances) && access.transactions && access.debts ? api.list('cash_openings',
     {...owned, select: 'id,start_month,amount', order: 'id.asc'}) : [];
   const [tx, debtMoves, categories, budgets, goals, debts, verses, links, profiles, profileNames, annual, incomePlans, cashOpenings, moneyAccounts, transfers] = await Promise.all([
@@ -328,7 +389,9 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
     linkedMoves,
     client ? api.list('profiles', {id: 'eq.' + client, select: 'id,full_name'}) : [],
     !client && includeDirectory ? loadProfileDirectory(api, userId, grants, advisorActive) : new Map(),
-    reportYear ? loadAnnualReport(api, owned, access, reportYear, linkedMoves, accounts, debtRows, cashOpeningRows) : null,
+    reportYear ? budgetLoanLinksRequest.then(rules =>
+      loadAnnualReport(api, owned, access, reportYear, linkedMoves, accounts, debtRows, cashOpeningRows, rules)
+    ) : null,
     access.budgets ? api.list('monthly_income_plans', {...owned, budget_month: 'eq.' + first,
       select: 'id,budget_month,amount', order: 'id.asc'}) : [],
     cashOpeningRows, accounts, periodTransfers
@@ -356,7 +419,12 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
     if (!active || !same) return loadAccount(api, userId, '', month, includeDirectory, reportYear, includeCash, detailYear, includeBalances, includeLoans);
   }
   const incomePlanReport = compareIncomePlans(incomePlans, tx, access.transactions);
-  const comparison = budgetComparison(budgets, tx, access.transactions, linkedPayments, incomePlanReport.expected);
+  const budgetLoanLinks = await budgetLoanLinksRequest;
+  const comparison = budgetComparison(
+    budgets,
+    [...tx, ...budgetLoanPayments(tx, debtMoves, links, budgetLoanLinks, debts)],
+    access.transactions, linkedPayments, incomePlanReport.expected
+  );
   const actualByCategory = new Map(comparison.rows.map(row => [categoryKey(row.name), row]));
   const linkIds = new Set(links.filter(row => !row.managed_purchase).map(row => row.transaction_id));
   const linkedDebts = new Map();
@@ -387,7 +455,7 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
     }),
     goals: goals.map(row => ({...row, target: row.target_amount, saved: row.saved_amount, due_on: row.target_date})),
     debts: debts.map(row => ({...row, principal: row.initial_balance, paid: row.total_paid, balance: row.current_balance})),
-    verses, annual, cash, incomePlan: incomePlans[0] || null, incomePlanReport, budgetReport: comparison,
+    verses, annual, cash, budgetLoanLinks, incomePlan: incomePlans[0] || null, incomePlanReport, budgetReport: comparison,
     summaries: [summary]};
 }
 
