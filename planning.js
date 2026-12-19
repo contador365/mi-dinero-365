@@ -7,6 +7,7 @@ import {loanTerms, loanTypes} from './loans.js';
 import {loanPanel, loanSnapshot, setupLoan} from './loan-screens.js';
 import {el, button, field, input, amount, select, empty, muted, heading, form, period, row, list,
   section, dialog, edit, deleteAction, editMovement, editPayment, editTransfer, editCashOpening, categoryLabel} from './screens.js';
+import {cashBudget} from './cash-budget.js';
 
 function budgetEdit(ctx, item = {}) {
   const names = [...new Set(ctx.categories.filter(c => c.kind === 'expense' && c.is_active).map(c => c.name))];
@@ -37,6 +38,7 @@ function budgets(ctx) {
         incomePlan ? deleteAction(ctx, 'monthly_income_plans', incomePlan) : null
       ]) : null
     ]),
+    ctx.client ? null : cashBudget(ctx),
     section('Presupuesto de gastos', [
       ctx.client ? null : button('Nuevo presupuesto', () => budgetEdit(ctx), {
         class: 'primary', disabled: !ctx.categories.some(c => c.kind === 'expense' && c.is_active)
