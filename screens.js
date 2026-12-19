@@ -243,6 +243,8 @@ function incomePlanReport(ctx, report, annual) {
 function budgetReport(ctx, report, summary, annual, usesPlannedIncome) {
   if (!ctx.access.budgets) return null;
   const actualVisible = ctx.access.transactions;
+  const budgetBalance = Math.round((summary.income - report.actual) * 100) / 100;
+  const budgetBalance = Math.round((summary.income - report.actual) * 100) / 100;
   const amountLabel = value => value === null ? '—' : ctx.money(value);
   const table = report.rows.length ? el('div', {class: 'report-table-wrap', role: 'region',
     'aria-label': 'Presupuesto por categoría', tabindex: '0'}, el('table', {class: 'report-table'}, [
@@ -256,7 +258,7 @@ function budgetReport(ctx, report, summary, annual, usesPlannedIncome) {
     ])))
   ])) : empty('Aún no hay presupuestos ni gastos en este período.');
   return section('Presupuesto frente al gasto real', [
-    actualVisible && ctx.access.debts ? muted('Las compras cuentan en su categoría. Los pagos de deuda se reflejan en tu disponible.') : null,
+    !ctx.client && actualVisible ? muted('Las compras cuentan en su categoría. Si vinculaste un préstamo al presupuesto, su cuota cuenta en esa categoría.') : null,
     actualVisible && report.hasBudget ? pairChart(ctx, [report], budgetSeries) : null,
     el('div', {class: 'report-budget-metrics'}, [
       report.hasBudget ? metric(ctx, 'Presupuesto total', report.planned) : null,
@@ -274,7 +276,7 @@ function budgetReport(ctx, report, summary, annual, usesPlannedIncome) {
       el('div', {class: 'report-budget-metrics'}, [
         metric(ctx, 'Balance con presupuesto', report.plannedBalance,
           report.plannedBalance < 0 ? 'report-over' : ''),
-        metric(ctx, 'Balance real', summary.spending_balance, summary.spending_balance < 0 ? 'report-over' : '')
+        metric(ctx, 'Balance real', budgetBalance, budgetBalance < 0 ? 'report-over' : '')
       ])
     ]) : null,
     annual && report.hasBudget && actualVisible ? muted('El presupuesto anual suma los presupuestos mensuales. El gasto real incluye todas las categorías.') : null,
