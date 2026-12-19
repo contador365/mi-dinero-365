@@ -526,16 +526,43 @@ function monthDate(ctx) {
 }
 
 function editPayment(ctx, item = {}, defaultDebt) {
+  const debt = select('debt_id', [
+    ['', 'Seleccionar'],
+    ...ctx.debts.map(entry => [entry.id, entry.name])
+  ], item.debt_id || defaultDebt, true);
+  const priorAmount = amount('budget_prior_debt_amount', item.budget_prior_debt_amount ?? '0', '0');
+  const priorField = field('Abono a deuda anterior (opcional)', priorAmount);
+
+  function showPriorAmount() {
+    const isCard = ctx.debts.some(entry => entry.id === debt.value && entry.debt_type === 'credit_card');
+    priorField.hidden = !isCard;
+    priorAmount.disabled = !isCard;
+  }
+
+  debt.addEventListener('change', showPriorAmount);
+  showPriorAmount();
+
   edit(ctx, item.id ? 'Editar pago de deuda' : 'Registrar pago de deuda', [
-    field('Deuda', select('debt_id', [['', 'Seleccionar'], ...ctx.debts.map(debt => [debt.id, debt.name])],
-      item.debt_id || defaultDebt, true)),
+    field('Deuda', debt),
     field('Fecha', input('movement_date', item.movement_date || monthDate(ctx), {type: 'date', required: true})),
     field('Cantidad pagada', amount('amount', item.amount)),
+    priorField,
     ctx.settings.detailed_accounts ? field('Cuenta de donde sale el pago',
       select('account_id', accountChoices(ctx, item.account_id), item.account_id || '')) : null,
     field('Concepto', input('notes', item.notes || '', {maxlength: 160}))
-  ], 'debt_movements', item.id, data => ({...data, account_id: (ctx.settings.detailed_accounts ? data.account_id : item.account_id) || null,
-    movement_type: 'payment', notes: data.notes.trim() || null}));
+  ], 'debt_movements', item.id, data => {
+    const prior = Number(data.budget_prior_debt_amount || 0);
+    if (prior > Number(data.amount)) {
+      throw new Error('El abono a deuda anterior no puede ser mayor que el pago.');
+    }
+    return {
+      ...data,
+      budget_prior_debt_amount: prior,
+      account_id: (ctx.settings.detailed_accounts ? data.account_id : item.account_id) || null,
+      movement_type: 'payment',
+      notes: data.notes.trim() || null
+    };
+  });
 }
 
 function editTransfer(ctx, item = {}, initialAccount = null) {
