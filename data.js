@@ -242,6 +242,33 @@ function budgetLoanPayments(transactions, payments, links, rules, debts) {
   }
   return applied;
 }
+function budgetActualAdditions(transactions, payments, links, rules, debts) {
+  const additions = budgetLoanPayments(transactions, payments, links, rules, debts);
+  const cards = new Set(debts.filter(debt => debt.debt_type === 'credit_card').map(debt => debt.id));
+  const cardCategories = new Map(rules.filter(link => cards.has(link.debt_id))
+    .map(link => [link.debt_id, link.category]));
+  const goalCategories = new Map(rules.filter(link => link.savings_goal_id)
+    .map(link => [link.savings_goal_id, link.category]));
+
+  function add(category, amount) {
+    if (category && Number(amount) > 0) {
+      additions.push({transaction_type: 'expense', category, amount});
+    }
+  }
+
+  for (const payment of payments) {
+    if (payment.movement_type === 'payment' && !payment.transaction_id) {
+      add(cardCategories.get(payment.debt_id), payment.budget_prior_debt_amount);
+    }
+  }
+
+  for (const transaction of transactions) {
+    if (transaction.transaction_type === 'saving') {
+      add(goalCategories.get(transaction.savings_goal_id), transaction.amount);
+    }
+  }
+  return additions;
+}
 
 async function loadAnnualReport(api, owned, access, year, links, accounts, debtRows, cashOpeningRows, loanRules) {
   const start = year + '-01-01';
@@ -259,7 +286,7 @@ async function loadAnnualReport(api, owned, access, year, links, accounts, debtR
     }) : [],
     access.transactions && access.debts ? api.list('debt_movements', {
       ...range('movement_date'),
-      select: 'id,movement_date,movement_type,amount,transaction_id,account_id,debt_id,loan_principal,managed_purchase',
+      select: 'id,movement_date,movement_type,amount,transaction_id,account_id,debt_id,loan_principal,managed_purchase,budget_prior_debt_amount',
       movement_type: 'eq.payment'
     }) : [],
     access.budgets ? api.rpc('budget_schedule', {
@@ -282,7 +309,7 @@ async function loadAnnualReport(api, owned, access, year, links, accounts, debtR
   const transfers = moneyAccounts.length ? await api.list('account_transfers', range('transfer_date')) : [];
   const incomePlanReport = compareIncomePlans(incomePlans, transactions, access.transactions);
   const plannedIncome = incomePlanReport.months === 12 ? incomePlanReport.expected : null;
-  const loanPayments = budgetLoanPayments(transactions, payments, inheritedLinks, loanRules, debts);
+  const loanPayments = budgetActualAdditions(transactions, payments, inheritedLinks, loanRules, debts);
 
   return {
     incomePlanReport,
@@ -378,7 +405,7 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
     rows.length ? api.list('account_transfers', transactionPeriod('transfer_date')) : []);
   const debtRows = access.debts ? api.list('debt_progress', {...owned, order: 'name.asc,id.asc'}) : [];
   const budgetLoanLinksRequest = client ? Promise.resolve([]) : api.list('budget_loan_links', {
-    ...owned, select: 'category_key,category,debt_id', order: 'category_key.asc'
+    ...owned, select: 'category_key,category,debt_id,savings_goal_id', order: 'category_key.asc'
   });
   const cashOpeningRows = (includeCash || includeBalances) && access.transactions && access.debts ? api.list('cash_openings',
     {...owned, select: 'id,start_month,amount', order: 'id.asc'}) : [];
@@ -430,7 +457,7 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
   const budgetLoanLinks = await budgetLoanLinksRequest;
   const comparison = budgetComparison(
     budgets,
-    [...tx, ...budgetLoanPayments(tx, debtMoves, links, budgetLoanLinks, debts)],
+    [...tx, ...budgetActualAdditions(tx, debtMoves, links, budgetLoanLinks, debts)],
     access.transactions, linkedPayments, incomePlanReport.expected
   );
   const actualByCategory = new Map(comparison.rows.map(row => [categoryKey(row.name), row]));
