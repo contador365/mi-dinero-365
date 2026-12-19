@@ -7,15 +7,45 @@ import {loanTerms, loanTypes} from './loans.js';
 import {loanPanel, loanSnapshot, setupLoan} from './loan-screens.js';
 import {el, button, field, input, amount, select, empty, muted, heading, form, period, row, list,
   section, dialog, edit, deleteAction, editMovement, editPayment, editTransfer, editCashOpening, categoryLabel} from './screens.js';
-import {cashBudget} from './cash-budget.js';
 
 function budgetEdit(ctx, item = {}) {
-  const names = [...new Set(ctx.categories.filter(c => c.kind === 'expense' && c.is_active).map(c => c.name))];
+  const names = [...new Set(ctx.categories
+    .filter(category => category.kind === 'expense' && category.is_active)
+    .map(category => category.name))];
   if (item.category && !names.includes(item.category)) names.unshift(item.category);
-  edit(ctx, item.id ? 'Editar presupuesto' : 'Nuevo presupuesto', [
-    field('Categoría de gasto', select('category', [['', 'Seleccionar'], ...names.map(name => [name, categoryIcon(name, 'expense', ctx.categories) + ' ' + name])], item.category, true)),
-    field('Límite del mes', amount('amount', item.amount))
-  ], 'budgets', item.id, data => ({...data, budget_month: ctx.month + '-01'}));
+
+  const category = select('category', [['', 'Seleccionar'], ...names.map(name =>
+    [name, categoryIcon(name, 'expense', ctx.categories) + ' ' + name]
+  )], item.category || '', true);
+  const loan = select('debt_id', [['', 'Sin préstamo vinculado'], ...ctx.debts
+    .filter(debt => debt.debt_type !== 'credit_card')
+    .map(debt => [debt.id, debt.name])], '');
+
+  const setLoan = () => {
+    const key = category.value.trim().toLocaleLowerCase('es');
+    loan.value = ctx.budgetLoanLinks.find(link => link.category_key === key)?.debt_id || '';
+  };
+  category.addEventListener('change', setLoan);
+  setLoan();
+
+  const id = item.id || crypto.randomUUID();
+  dialog(item.id ? 'Editar presupuesto' : 'Nuevo presupuesto', close => form([
+    field('Categoría de gasto', category),
+    field('Límite del mes', amount('amount', item.amount)),
+    field('Hipoteca o préstamo (opcional)', loan),
+    muted('La cuota que confirmes en Deudas cuenta en esta categoría. El vínculo se usa todos los meses.')
+  ], 'Guardar', async values => {
+    await ctx.api.rpc('save_budget_with_loan', {
+      p_id: id,
+      p_month: ctx.month + '-01',
+      p_category: values.category,
+      p_amount: Number(values.amount),
+      p_debt_id: values.debt_id || null
+    });
+    close();
+    ctx.message('Presupuesto guardado.');
+    await ctx.load();
+  }, ctx.report));
 }
 
 function incomePlanEdit(ctx) {
@@ -37,8 +67,7 @@ function budgets(ctx) {
         button(incomePlan ? 'Editar ingreso estimado' : 'Agregar ingreso estimado', () => incomePlanEdit(ctx), {class: 'primary', 'data-guide': 'income-plan'}),
         incomePlan ? deleteAction(ctx, 'monthly_income_plans', incomePlan) : null
       ]) : null
-    ]),
-    ctx.client ? null : cashBudget(ctx),
+    ]),    
     section('Presupuesto de gastos', [
       ctx.client ? null : button('Nuevo presupuesto', () => budgetEdit(ctx), {
         class: 'primary', disabled: !ctx.categories.some(c => c.kind === 'expense' && c.is_active)
