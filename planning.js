@@ -28,7 +28,8 @@ function budgetEdit(ctx, item = {}) {
   category.addEventListener('change', setLoan);
   setLoan();
 
-  const id = item.id || crypto.randomUUID();
+  category.disabled = Boolean(item.id);
+  const id = crypto.randomUUID();
   dialog(item.id ? 'Editar presupuesto' : 'Nuevo presupuesto', close => form([
     field('Categoría de gasto', category),
     field('Límite del mes', amount('amount', item.amount)),
@@ -38,7 +39,7 @@ function budgetEdit(ctx, item = {}) {
     await ctx.api.rpc('save_budget_with_loan', {
       p_id: id,
       p_month: ctx.month + '-01',
-      p_category: values.category,
+      p_category: category.value,
       p_amount: Number(values.amount),
       p_debt_id: values.debt_id || null
     });
@@ -77,7 +78,17 @@ function budgets(ctx) {
         ctx.access.transactions ? ctx.money(item.used) + ' usados de ' + ctx.money(item.amount) : 'Límite del mes',
         ctx.money(ctx.access.transactions ? item.remaining_amount : item.amount), ctx.client ? [] : [
           button('Editar', () => budgetEdit(ctx, item), {class: 'quiet'}),
-          deleteAction(ctx, 'budgets', item)
+          button('Dejar de repetir', () => dialog('¿Dejar de repetir este presupuesto?', close => form([
+            muted('La categoría se quita a partir de este mes. Los meses anteriores conservan su presupuesto.')
+          ], 'Dejar de repetir', async () => {
+            await ctx.api.rpc('stop_recurring_budget', {
+              p_month: ctx.month + '-01',
+              p_category: item.category
+            });
+            close();
+            ctx.message('Presupuesto actualizado.');
+            await ctx.load();
+          }, ctx.report)), {class: 'quiet danger'})
         ], ctx.access.transactions && Number(item.remaining_amount) < 0 ? 'danger-text' : 'positive')), 'Aún no hay presupuestos para este mes.')
     ])
   ]);
