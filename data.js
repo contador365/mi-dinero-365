@@ -262,7 +262,11 @@ async function loadAnnualReport(api, owned, access, year, links, accounts, debtR
       select: 'id,movement_date,movement_type,amount,transaction_id,account_id,debt_id,loan_principal,managed_purchase',
       movement_type: 'eq.payment'
     }) : [],
-    access.budgets ? api.list('budgets', {...range('budget_month'), select: 'id,category,amount'}) : [],
+    access.budgets ? api.rpc('budget_schedule', {
+      p_user_id: owned.user_id.slice(3),
+      p_month: year + '-01-01',
+      p_annual: true
+    }) : [],
     links,
     access.budgets ? api.list('monthly_income_plans', {
       ...range('budget_month'),
@@ -286,7 +290,7 @@ async function loadAnnualReport(api, owned, access, year, links, accounts, debtR
     monthlyFlow: yearFlow(year, transactions, payments, linkedPayments, kinds, transfers),
     cardPayment: cardPaymentPreview(transactions, payments, inheritedLinks, debts, cashOpenings[0]?.start_month),
     budgetReport: budgetComparison(
-      budgets.map(row => ({...row, budget_amount: row.amount})),
+      budgets,
       [...transactions, ...loanPayments],
       access.transactions,
       linkedPayments,
@@ -382,7 +386,11 @@ export async function loadAccount(api, userId, selected, month, includeDirectory
     access.transactions ? api.list('transactions', transactionPeriod('transaction_date')) : [],
     access.debts ? api.list('debt_movements', {...transactionPeriod('movement_date'), movement_type: 'eq.payment'}) : [],
     client ? [] : api.list('categories', {or: '(user_id.is.null,user_id.eq.' + userId + ')', order: 'sort_order.asc,name.asc,id.asc'}),
-    access.budgets ? api.list('budget_progress', {...owned, budget_month: 'eq.' + first, order: 'category.asc,id.asc'}) : [],
+    access.budgets ? api.rpc('budget_schedule', {
+      p_user_id: client || userId,
+      p_month: first,
+      p_annual: false
+    }) : [],
     access.savings ? api.list('savings_goal_progress', {...owned, order: 'name.asc,id.asc'}) : [],
     debtRows,
     !client && ownSettings.show_bible_verses ? api.list('bible_verses', {is_active: 'eq.true', order: 'reference.asc,id.asc'}) : [],
