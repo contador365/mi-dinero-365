@@ -10,38 +10,51 @@ import {el, button, field, input, amount, select, empty, muted, heading, form, p
 
 function budgetEdit(ctx, item = {}) {
   const names = [...new Set(ctx.categories
-    .filter(category => category.kind === 'expense' && category.is_active)
-    .map(category => category.name))];
+    .filter(entry => entry.is_active && ['expense', 'saving'].includes(entry.kind))
+    .map(entry => entry.name))];
+
   if (item.category && !names.includes(item.category)) names.unshift(item.category);
 
-  const category = select('category', [['', 'Seleccionar'], ...names.map(name =>
-    [name, categoryIcon(name, 'expense', ctx.categories) + ' ' + name]
-  )], item.category || '', true);
-  const loan = select('debt_id', [['', 'Sin préstamo vinculado'], ...ctx.debts
-    .filter(debt => debt.debt_type !== 'credit_card')
-    .map(debt => [debt.id, debt.name])], '');
-
-  const setLoan = () => {
-    const key = category.value.trim().toLocaleLowerCase('es');
-    loan.value = ctx.budgetLoanLinks.find(link => link.category_key === key)?.debt_id || '';
-  };
-  category.addEventListener('change', setLoan);
-  setLoan();
-
+  const category = select('category', [
+    ['', 'Seleccionar'],
+    ...names.map(name => [name, name])
+  ], item.category || '', true);
   category.disabled = Boolean(item.id);
+
+  const target = select('budget_target', [
+    ['', 'Sin vínculo'],
+    ...ctx.debts.map(debt => [
+      'debt:' + debt.id,
+      (debt.debt_type === 'credit_card' ? 'Tarjeta · ' : 'Deuda · ') + debt.name
+    ]),
+    ...ctx.goals.map(goal => ['goal:' + goal.id, 'Meta de ahorro · ' + goal.name])
+  ], '');
+
+  function showCurrentTarget() {
+    const key = category.value.trim().toLocaleLowerCase('es');
+    const link = ctx.budgetLoanLinks.find(entry => entry.category_key === key);
+    target.value = link?.debt_id ? 'debt:' + link.debt_id
+      : link?.savings_goal_id ? 'goal:' + link.savings_goal_id : '';
+  }
+
+  category.addEventListener('change', showCurrentTarget);
+  showCurrentTarget();
+
   const id = crypto.randomUUID();
   dialog(item.id ? 'Editar presupuesto' : 'Nuevo presupuesto', close => form([
-    field('Categoría de gasto', category),
-    field('Límite del mes', amount('amount', item.amount)),
-    field('Hipoteca o préstamo (opcional)', loan),
-    muted('La cuota que confirmes en Deudas cuenta en esta categoría. El vínculo se usa todos los meses.')
+    field('Categoría', category),
+    field('Cantidad mensual', amount('amount', item.amount)),
+    field('Vincular a una deuda o meta (opcional)', target),
+    muted('Para tarjetas, cuenta la parte del pago que marques como abono a deuda anterior.')
   ], 'Guardar', async values => {
-    await ctx.api.rpc('save_budget_with_loan', {
+    const [type, targetId] = target.value.split(':');
+    await ctx.api.rpc('save_recurring_budget_target', {
       p_id: id,
       p_month: ctx.month + '-01',
       p_category: category.value,
       p_amount: Number(values.amount),
-      p_debt_id: values.debt_id || null
+      p_debt_id: type === 'debt' ? targetId : null,
+      p_savings_goal_id: type === 'goal' ? targetId : null
     });
     close();
     ctx.message('Presupuesto guardado.');
